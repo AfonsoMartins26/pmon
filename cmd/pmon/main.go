@@ -1,10 +1,24 @@
 // Command pmon is an interactive process monitor: htop, but with actions.
 package main
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+	"os"
 
-// Placeholder. To be replaced with the Bubble Tea program wiring
-// together proc.Collector, view.Apply and actions.Controller.
+	"github.com/afonsopm/process-monitor-go/internal/actions"
+	"github.com/afonsopm/process-monitor-go/internal/proc"
+	"github.com/afonsopm/process-monitor-go/internal/ui"
+	tea "github.com/charmbracelet/bubbletea"
+)
+
 func main() {
-	fmt.Println("pmon: not implemented yet")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	model := ui.NewModel(ctx, proc.New(), actions.New())
+	if _, err := tea.NewProgram(model, tea.WithAltScreen()).Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "pmon: %v\n", err)
+		os.Exit(1)
+	}
 }

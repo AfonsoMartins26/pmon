@@ -1,0 +1,239 @@
+// Package ui implements the interactive Bubble Tea process table.
+package ui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/afonsopm/process-monitor-go/internal/actions"
+	"github.com/afonsopm/process-monitor-go/internal/proc"
+	"github.com/afonsopm/process-monitor-go/internal/view"
+	"github.com/charmbracelet/bubbles/key"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
+)
+
+const (
+	refreshInterval = time.Second
+	reservedRows    = 4 // global header, table header, status and key footer
+)
+
+type mode int
+
+const (
+	modeNormal mode = iota
+)
+
+type tickMsg time.Time
+
+type collectMsg struct {
+	snapshot proc.Snapshot
+	err      error
+}
+
+// Model is the complete process-monitor UI state.
+type Model struct {
+	ctx        context.Context
+	collector  proc.Collector
+	controller actions.Controller
+	options    view.Options
+	keys       keyMap
+	mode       mode
+
+	snapshot    proc.Snapshot
+	processes   []proc.Process
+	selectedPID int32
+	cursor      int
+	offset      int
+	width       int
+	height      int
+	statusErr   error
+	collecting  bool
+}
+
+// NewModel creates a model ready to collect its first snapshot immediately.
+func NewModel(ctx context.Context, collector proc.Collector, controller actions.Controller) Model {
+	return Model{
+		ctx:        ctx,
+		collector:  collector,
+		controller: controller,
+		options: view.Options{
+			Key:        view.SortCPU,
+			Descending: true,
+		},
+		keys:       defaultKeyMap(),
+		mode:       modeNormal,
+		width:      80,
+		height:     24,
+		collecting: true,
+	}
+}
+
+func (m Model) Init() tea.Cmd {
+	return tea.Batch(m.collectCmd(), tickCmd())
+}
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.KeyMsg:
+		if key.Matches(msg, m.keys.Quit) {
+			return m, tea.Quit
+		}
+		m.navigate(msg)
+	case tea.WindowSizeMsg:
+		m.width = max(msg.Width, 1)
+		m.height = max(msg.Height, 1)
+		m.ensureSelectionVisible()
+	case tickMsg:
+		commands := []tea.Cmd{tickCmd()}
+		if !m.collecting {
+			m.collecting = true
+			commands = append(commands, m.collectCmd())
+		}
+		return m, tea.Batch(commands...)
+	case collectMsg:
+		m.collecting = false
+		if msg.err != nil {
+			m.statusErr = msg.err
+			return m, nil
+		}
+		m.statusErr = nil
+		m.applySnapshot(msg.snapshot)
+	}
+
+	return m, nil
+}
+
+func (m Model) View() string {
+	header := fmt.Sprintf(
+		"CPU %5.1f%%  MEM %5.1f%% (%s / %s)",
+		m.snapshot.CPUPercent,
+		m.snapshot.MemPercent,
+		formatBytes(m.snapshot.MemUsed),
+		formatBytes(m.snapshot.MemTotal),
+	)
+	header = lipgloss.NewStyle().Bold(true).Render(ansi.Truncate(header, m.width, ""))
+
+	status := fmt.Sprintf("%d processos", len(m.processes))
+	if m.statusErr != nil {
+		status = "erro ao atualizar: " + m.statusErr.Error()
+	}
+
+	base := strings.Join([]string{
+		header,
+		renderTable(m.processes, m.cursor, m.offset, m.visibleRows(), m.width),
+		ansi.Truncate(status, m.width, ""),
+		ansi.Truncate(m.keys.footer(), m.width, ""),
+	}, "\n")
+
+	// SEAM: overlays futuros (pesquisa, diálogos de confirmação) são desenhados aqui por cima da tabela.
+	return base
+}
+
+func (m Model) collectCmd() tea.Cmd {
+	return func() tea.Msg {
+		snapshot, err := m.collector.Collect(m.ctx)
+		return collectMsg{snapshot: snapshot, err: err}
+	}
+}
+
+func tickCmd() tea.Cmd {
+	return tea.Tick(refreshInterval, func(t time.Time) tea.Msg {
+		return tickMsg(t)
+	})
+}
+
+func (m *Model) applySnapshot(snapshot proc.Snapshot) {
+	previousPosition := m.cursor
+	previousPID := m.selectedPID
+
+	m.snapshot = snapshot
+	m.processes = view.Apply(snapshot.Processes, m.options)
+	if len(m.processes) == 0 {
+		m.cursor = 0
+		m.offset = 0
+		m.selectedPID = 0
+		return
+	}
+
+	selected := -1
+	if previousPID != 0 {
+		for index := range m.processes {
+			if m.processes[index].PID == previousPID {
+				selected = index
+				break
+			}
+		}
+	}
+	if selected < 0 {
+		selected = min(previousPosition, len(m.processes)-1)
+	}
+	m.cursor = max(selected, 0)
+	m.selectedPID = m.processes[m.cursor].PID
+	m.ensureSelectionVisible()
+}
+
+func (m *Model) navigate(msg tea.KeyMsg) {
+	if len(m.processes) == 0 || m.mode != modeNormal {
+		return
+	}
+
+	page := max(m.visibleRows(), 1)
+	switch {
+	case key.Matches(msg, m.keys.Up):
+		m.cursor--
+	case key.Matches(msg, m.keys.Down):
+		m.cursor++
+	case key.Matches(msg, m.keys.PageUp):
+		m.cursor -= page
+	case key.Matches(msg, m.keys.PageDown):
+		m.cursor += page
+	case key.Matches(msg, m.keys.Home):
+		m.cursor = 0
+	case key.Matches(msg, m.keys.End):
+		m.cursor = len(m.processes) - 1
+	default:
+		return
+	}
+
+	m.cursor = min(max(m.cursor, 0), len(m.processes)-1)
+	m.selectedPID = m.processes[m.cursor].PID
+	m.ensureSelectionVisible()
+}
+
+func (m *Model) ensureSelectionVisible() {
+	if len(m.processes) == 0 {
+		m.offset = 0
+		return
+	}
+
+	visible := max(m.visibleRows(), 1)
+	if m.cursor < m.offset {
+		m.offset = m.cursor
+	}
+	if m.cursor >= m.offset+visible {
+		m.offset = m.cursor - visible + 1
+	}
+	maxOffset := max(len(m.processes)-visible, 0)
+	m.offset = min(max(m.offset, 0), maxOffset)
+}
+
+func (m Model) visibleRows() int {
+	return max(m.height-reservedRows, 0)
+}
+
+func formatBytes(bytes uint64) string {
+	const unit = 1024
+	if bytes < unit {
+		return fmt.Sprintf("%d B", bytes)
+	}
+	divisor, exponent := uint64(unit), 0
+	for value := bytes / unit; value >= unit && exponent < 5; value /= unit {
+		divisor *= unit
+		exponent++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(bytes)/float64(divisor), "KMGTPE"[exponent])
+}
