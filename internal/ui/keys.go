@@ -9,6 +9,12 @@ type keyMap struct {
 	PageDown key.Binding
 	Home     key.Binding
 	End      key.Binding
+	Search   key.Binding
+	SortCPU  key.Binding
+	SortMem  key.Binding
+	SortPID  key.Binding
+	SortName key.Binding
+	SortUser key.Binding
 	Quit     key.Binding
 }
 
@@ -36,6 +42,25 @@ func defaultKeyMap() keyMap {
 		End: key.NewBinding(
 			key.WithKeys("end"),
 		),
+		Search: key.NewBinding(
+			key.WithKeys("/"),
+			key.WithHelp("/", "pesquisar"),
+		),
+		SortCPU: key.NewBinding(
+			key.WithKeys("c"),
+		),
+		SortMem: key.NewBinding(
+			key.WithKeys("m"),
+		),
+		SortPID: key.NewBinding(
+			key.WithKeys("p"),
+		),
+		SortName: key.NewBinding(
+			key.WithKeys("n"),
+		),
+		SortUser: key.NewBinding(
+			key.WithKeys("u"),
+		),
 		Quit: key.NewBinding(
 			key.WithKeys("q", "ctrl+c"),
 			key.WithHelp("q", "sair"),
@@ -44,5 +69,5 @@ func defaultKeyMap() keyMap {
 }
 
 func (k keyMap) footer() string {
-	return "↑/k ↓/j navegar  •  pgup/pgdn página  •  home/end início/fim  •  q sair"
+	return "↑/k ↓/j pgup/pgdn home/end  •  c/m/p/n/u ordenar  •  / pesquisar  •  q sair"
 }

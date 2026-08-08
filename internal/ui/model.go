@@ -25,6 +25,7 @@ type mode int
 
 const (
 	modeNormal mode = iota
+	modeSearch
 )
 
 type tickMsg time.Time
@@ -79,8 +80,20 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
+		if m.mode == modeSearch {
+			return m.updateSearch(msg)
+		}
 		if key.Matches(msg, m.keys.Quit) {
 			return m, tea.Quit
+		}
+		if key.Matches(msg, m.keys.Search) {
+			m.mode = modeSearch
+			m.ensureSelectionVisible()
+			return m, nil
+		}
+		if sortKey, ok := m.sortKey(msg); ok {
+			m.changeSort(sortKey)
+			return m, nil
 		}
 		m.navigate(msg)
 	case tea.WindowSizeMsg:
@@ -118,18 +131,34 @@ func (m Model) View() string {
 	header = lipgloss.NewStyle().Bold(true).Render(ansi.Truncate(header, m.width, ""))
 
 	status := fmt.Sprintf("%d processos", len(m.processes))
+	if m.options.Filter != "" {
+		status = fmt.Sprintf(
+			"%d de %d processos • filtro: %q",
+			len(m.processes),
+			len(m.snapshot.Processes),
+			m.options.Filter,
+		)
+	}
 	if m.statusErr != nil {
-		status = "erro ao atualizar: " + m.statusErr.Error()
+		errorStatus := "erro ao atualizar: " + m.statusErr.Error()
+		if m.options.Filter == "" {
+			status = errorStatus
+		} else {
+			status += " • " + errorStatus
+		}
 	}
 
 	base := strings.Join([]string{
 		header,
-		renderTable(m.processes, m.cursor, m.offset, m.visibleRows(), m.width),
+		renderTable(m.processes, m.cursor, m.offset, m.visibleRows(), m.width, m.options),
 		ansi.Truncate(status, m.width, ""),
 		ansi.Truncate(m.keys.footer(), m.width, ""),
 	}, "\n")
 
-	// SEAM: overlays futuros (pesquisa, diálogos de confirmação) são desenhados aqui por cima da tabela.
+	// SEAM: overlays futuros (diálogos de confirmação) são desenhados aqui por cima da tabela.
+	if m.mode == modeSearch {
+		return renderSearchBar(base, m.options.Filter, m.width)
+	}
 	return base
 }
 
@@ -204,6 +233,66 @@ func (m *Model) navigate(msg tea.KeyMsg) {
 	m.ensureSelectionVisible()
 }
 
+func (m Model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyCtrlC:
+		return m, tea.Quit
+	case tea.KeyEnter:
+		m.mode = modeNormal
+		m.ensureSelectionVisible()
+		return m, nil
+	case tea.KeyEsc:
+		m.mode = modeNormal
+		m.options.Filter = ""
+		m.reapplyOptions()
+		return m, nil
+	case tea.KeyBackspace:
+		runes := []rune(m.options.Filter)
+		if len(runes) > 0 {
+			m.options.Filter = string(runes[:len(runes)-1])
+			m.reapplyOptions()
+		}
+		return m, nil
+	}
+
+	if len(msg.Runes) > 0 {
+		m.options.Filter += string(msg.Runes)
+		m.reapplyOptions()
+	}
+	return m, nil
+}
+
+func (m Model) sortKey(msg tea.KeyMsg) (view.SortKey, bool) {
+	switch {
+	case key.Matches(msg, m.keys.SortCPU):
+		return view.SortCPU, true
+	case key.Matches(msg, m.keys.SortMem):
+		return view.SortMem, true
+	case key.Matches(msg, m.keys.SortPID):
+		return view.SortPID, true
+	case key.Matches(msg, m.keys.SortName):
+		return view.SortName, true
+	case key.Matches(msg, m.keys.SortUser):
+		return view.SortUser, true
+	default:
+		return view.SortCPU, false
+	}
+}
+
+func (m *Model) changeSort(sortKey view.SortKey) {
+	if m.options.Key == sortKey {
+		m.options.Descending = !m.options.Descending
+	} else {
+		m.options.Key = sortKey
+		m.options.Descending = sortKey == view.SortCPU || sortKey == view.SortMem
+	}
+	m.reapplyOptions()
+}
+
+func (m *Model) reapplyOptions() {
+	m.applySnapshot(m.snapshot)
+}
+
 func (m *Model) ensureSelectionVisible() {
 	if len(m.processes) == 0 {
 		m.offset = 0
@@ -222,7 +311,11 @@ func (m *Model) ensureSelectionVisible() {
 }
 
 func (m Model) visibleRows() int {
-	return max(m.height-reservedRows, 0)
+	rows := m.height - reservedRows
+	if m.mode == modeSearch {
+		rows--
+	}
+	return max(rows, 0)
 }
 
 func formatBytes(bytes uint64) string {
