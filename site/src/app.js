@@ -718,6 +718,84 @@
     if (!reduced) setInterval(step, 900);
   })();
 
+  /* ================= footer : the page as a process table ==================
+     Built from the sections themselves, so the index cannot drift from the
+     page it indexes. */
+
+  (function () {
+    var host = document.getElementById("siteIndex");
+    if (!host) return;
+
+    var rows = [];
+    document.querySelectorAll(".col-label[data-blurb]").forEach(function (lab) {
+      var band = lab.closest(".band");
+      if (!band || band.tagName === "FOOTER") return;
+      var idx = lab.querySelector(".idx");
+      var pid = idx ? (idx.textContent.match(/\d+/) || [""])[0] : "";
+      var name = (lab.childNodes[lab.childNodes.length - 1].textContent || "").trim();
+      if (!band.id) band.id = "sec-" + name.toLowerCase();
+      rows.push({ pid: pid, name: name, blurb: lab.getAttribute("data-blurb"), id: band.id });
+    });
+    if (!rows.length) return;
+
+    var narrow = function () { return host.clientWidth < 420; };
+
+    function render() {
+      var small = narrow();
+      var out = ['<span class="hdr headrow">' + pad("PID", 7, true) + " " +
+        pad("SECTION", small ? 12 : 13) + (small ? "" : "WHAT IS THERE") + "</span>"];
+      rows.forEach(function (r) {
+        var line = '<span class="pid">' + pad(r.pid, 7, true) + "</span> " +
+          esc(pad(r.name, small ? 12 : 13)) +
+          (small ? "" : '<span class="blurb">' + esc(r.blurb) + "</span>");
+        out.push('<a href="#' + r.id + '">' + line + "</a>");
+      });
+      host.innerHTML = "<pre>" + out.join("") + "</pre>";
+    }
+    render();
+    window.addEventListener("resize", render);
+
+    /* Smooth, but only for people who asked for motion. */
+    host.addEventListener("click", function (e) {
+      var a = e.target.closest("a");
+      if (!a) return;
+      var target = document.querySelector(a.getAttribute("href"));
+      if (!target) return;
+      e.preventDefault();
+      target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      history.replaceState(null, "", a.getAttribute("href"));
+    });
+
+    var top = document.getElementById("toTop");
+    if (top) {
+      top.addEventListener("click", function (e) {
+        e.preventDefault();
+        window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+      });
+    }
+
+    var copy = document.getElementById("copyRun");
+    var cmd = document.getElementById("runCmd");
+    if (copy && cmd) {
+      copy.addEventListener("click", function () {
+        var text = cmd.textContent;
+        var done = function () {
+          copy.textContent = "copied";
+          setTimeout(function () { copy.textContent = "copy"; }, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () { copy.textContent = "press ⌘C"; });
+        } else {
+          var sel = window.getSelection();
+          var range = document.createRange();
+          range.selectNodeContents(cmd);
+          sel.removeAllRanges(); sel.addRange(range);
+          copy.textContent = "press ⌘C";
+        }
+      });
+    }
+  })();
+
   /* ================= the process field (three.js) =========================== */
 
   var field = document.getElementById("field");

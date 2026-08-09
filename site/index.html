@@ -423,7 +423,92 @@
 
   /* ---------- footer ---------- */
 
-  footer.band { padding-block: 60px 90px; }
+  footer.band { padding-block: 72px 96px; }
+
+  /* The index is a process table: same columns, same reading. */
+  #siteIndex .headrow { display: block; }
+  #siteIndex a {
+    color: inherit;
+    text-decoration: none;
+    display: block;
+  }
+  #siteIndex a:hover,
+  #siteIndex a:focus-visible {
+    background: var(--screen-ink);
+    color: var(--screen);
+    outline: none;
+  }
+  #siteIndex .pid { color: #4FC3C3; }
+  #siteIndex a:hover .pid,
+  #siteIndex a:focus-visible .pid { color: var(--screen); }
+  #siteIndex .blurb { color: #8FA0AE; }
+  #siteIndex a:hover .blurb,
+  #siteIndex a:focus-visible .blurb { color: var(--screen); }
+
+  .foot-run {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-top: 26px;
+  }
+  .foot-run .lbl {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--slate);
+  }
+  .foot-run code {
+    font-family: var(--mono);
+    font-size: 14px;
+    padding: 9px 14px;
+    background: var(--raise);
+    border: 1px solid var(--rule);
+    border-left: 2px solid var(--live);
+    border-radius: 0 3px 3px 0;
+    color: var(--ink);
+  }
+
+  .foot-meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 18px 30px;
+    margin-top: 40px;
+    padding-top: 26px;
+    border-top: 1px solid var(--rule);
+  }
+  .fm-key {
+    display: block;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--slate);
+    margin-bottom: 5px;
+  }
+  .fm-val {
+    display: block;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--ink);
+    overflow-wrap: break-word;
+    line-height: 1.5;
+  }
+
+  .endnote {
+    max-width: none;
+    margin-top: 40px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .foot-keys { color: var(--slate); flex: 1 1 380px; min-width: 0; overflow-wrap: break-word; }
+  #toTop { white-space: nowrap; }
   .endnote { font-family: var(--mono); font-size: 12.5px; color: var(--slate); line-height: 1.7; }
 
   /* ---------- the playable terminal ---------- */
@@ -575,7 +660,7 @@
 </div>
 
 <header class="row band hero">
-  <div><span class="col-label"><span class="idx">PID 1</span>Start</span></div>
+  <div><span class="col-label" data-blurb="the pitch, and a table you can drive"><span class="idx">PID 1</span>Start</span></div>
   <div>
     <p class="kicker">Process monitor · Go · macOS &amp; Linux</p>
     <h1>htop shows you the<br>runaway process.<br><em>pmon ends it.</em></h1>
@@ -611,7 +696,7 @@
 </header>
 
 <section class="row band">
-  <div><span class="col-label"><span class="idx">PID 2</span>Why</span></div>
+  <div><span class="col-label" data-blurb="what changes when you can act"><span class="idx">PID 2</span>Why</span></div>
   <div class="stack">
     <div>
       <h2>Reading the table is half the job</h2>
@@ -635,7 +720,7 @@
 </section>
 
 <section class="row band" id="install">
-  <div><span class="col-label"><span class="idx">PID 3</span>Setup</span></div>
+  <div><span class="col-label" data-blurb="install, tests, permissions"><span class="idx">PID 3</span>Setup</span></div>
   <div class="stack">
     <div>
       <h2>Setup</h2>
@@ -671,7 +756,7 @@
 </section>
 
 <section class="row band">
-  <div><span class="col-label"><span class="idx">PID 4</span>Screen</span></div>
+  <div><span class="col-label" data-blurb="the five bands, pulled apart"><span class="idx">PID 4</span>Screen</span></div>
   <div>
     <h2>Anatomy of the screen</h2>
     <p style="margin-bottom:34px">Five bands, stacked in this order, every one of them fixed in place. Here they are pulled apart.</p>
@@ -726,7 +811,7 @@
 </section>
 
 <section class="row band" id="keys">
-  <div><span class="col-label"><span class="idx">PID 5</span>Keys</span></div>
+  <div><span class="col-label" data-blurb="every binding on one page"><span class="idx">PID 5</span>Keys</span></div>
   <div>
     <h2>Every key</h2>
     <div class="tablewrap">
@@ -757,7 +842,7 @@
 </section>
 
 <section class="row band">
-  <div><span class="col-label"><span class="idx">PID 6</span>Sort</span></div>
+  <div><span class="col-label" data-blurb="columns, direction, stable ties"><span class="idx">PID 6</span>Sort</span></div>
   <div class="stack">
     <div>
       <h2>Sorting</h2>
@@ -785,7 +870,7 @@
 </section>
 
 <section class="row band">
-  <div><span class="col-label"><span class="idx">PID 7</span>Search</span></div>
+  <div><span class="col-label" data-blurb="live filtering while it refreshes"><span class="idx">PID 7</span>Search</span></div>
   <div class="stack">
     <div>
       <h2>Search</h2>
@@ -813,7 +898,7 @@
 </section>
 
 <section class="row band" id="kill">
-  <div><span class="col-label"><span class="idx">PID 8</span>Signals</span></div>
+  <div><span class="col-label" data-blurb="SIGTERM, SIGKILL, and the pinned target"><span class="idx">PID 8</span>Signals</span></div>
   <div class="stack">
     <div>
       <h2 style="color:var(--danger)">Ending a process</h2>
@@ -867,7 +952,7 @@
 </section>
 
 <section class="row band">
-  <div><span class="col-label"><span class="idx">PID 9</span>Priority</span></div>
+  <div><span class="col-label" data-blurb="the nice range, and who may lower it"><span class="idx">PID 9</span>Priority</span></div>
   <div class="stack">
     <div>
       <h2>Changing priority</h2>
@@ -917,7 +1002,7 @@
 </section>
 
 <section class="row band">
-  <div><span class="col-label"><span class="idx">PID 10</span>Sparklines</span></div>
+  <div><span class="col-label" data-blurb="why the scale is fixed"><span class="idx">PID 10</span>Sparklines</span></div>
   <div class="stack">
     <div>
       <h2>Reading the sparklines</h2>
@@ -935,7 +1020,7 @@
 </section>
 
 <section class="row band">
-  <div><span class="col-label"><span class="idx">PID 11</span>Inside</span></div>
+  <div><span class="col-label" data-blurb="packages, and the decisions behind them"><span class="idx">PID 11</span>Inside</span></div>
   <div class="stack">
     <div>
       <h2>How it works</h2>
@@ -979,13 +1064,55 @@ internal/sparkline
   </div>
 </section>
 
-<footer class="row band">
-  <div><span class="col-label">End</span></div>
+<footer class="row band" id="end">
+  <div><span class="col-label" data-blurb="the way out"><span class="idx">PID 12</span>End</span></div>
   <div>
+    <h2>Everything on this page</h2>
+    <p class="muted" style="margin-bottom:26px"><small>The sections, listed the way pmon lists processes.</small></p>
+
+    <div class="screen" id="siteIndex">
+      <pre><span class="hdr">    PID SECTION      WHAT IS THERE</span>
+      1 Start        the pitch, and a table you can drive
+      2 Why          what changes when you can act
+      3 Setup        install, tests, permissions
+      4 Screen       the five bands, pulled apart
+      5 Keys         every binding on one page
+      6 Sort         columns, direction, stable ties
+      7 Search       live filtering while it refreshes
+      8 Signals      SIGTERM, SIGKILL, and the pinned target
+      9 Priority     the nice range, and who may lower it
+     10 Sparklines   why the scale is fixed
+     11 Inside       packages, and the decisions behind them</pre>
+    </div>
+
+    <div class="foot-run">
+      <span class="lbl">Run it</span>
+      <code id="runCmd">go run ./cmd/pmon</code>
+      <button type="button" class="chip" id="copyRun">copy</button>
+    </div>
+
+    <div class="foot-meta">
+      <div>
+        <span class="fm-key">Language</span>
+        <span class="fm-val">Go 1.22+</span>
+      </div>
+      <div>
+        <span class="fm-key">Platforms</span>
+        <span class="fm-val">macOS · Linux</span>
+      </div>
+      <div>
+        <span class="fm-key">Built with</span>
+        <span class="fm-val">Bubble Tea · gopsutil</span>
+      </div>
+      <div>
+        <span class="fm-key">Module</span>
+        <span class="fm-val">github.com/afonsopm/process-monitor-go</span>
+      </div>
+    </div>
+
     <p class="endnote">
-      pmon — process monitor with actions.<br>
-      Written in Go with Bubble Tea and gopsutil. macOS and Linux.<br>
-      <a href="#install">Setup</a> · <a href="#keys">Keys</a> · <a href="#kill">Signals</a>
+      <span class="foot-keys">↑ ↓/j navigate  •  k SIGTERM  K SIGKILL  r renice  •  c/m/p/n/u sort  •  / search  •  q quit</span>
+      <a href="#" id="toTop">Back to the top ↑</a>
     </p>
   </div>
 </footer>
@@ -5832,6 +5959,84 @@ three/build/three.module.js:
     v.innerHTML = "Once the process goes idle the delta drops to zero, which is what you want to see. The cumulative average keeps reporting a busy process long after it stopped — that is the number htop-style tools inherit from the kernel, and the reason pmon computes its own.";
     step();
     if (!reduced) setInterval(step, 900);
+  })();
+
+  /* ================= footer : the page as a process table ==================
+     Built from the sections themselves, so the index cannot drift from the
+     page it indexes. */
+
+  (function () {
+    var host = document.getElementById("siteIndex");
+    if (!host) return;
+
+    var rows = [];
+    document.querySelectorAll(".col-label[data-blurb]").forEach(function (lab) {
+      var band = lab.closest(".band");
+      if (!band || band.tagName === "FOOTER") return;
+      var idx = lab.querySelector(".idx");
+      var pid = idx ? (idx.textContent.match(/\d+/) || [""])[0] : "";
+      var name = (lab.childNodes[lab.childNodes.length - 1].textContent || "").trim();
+      if (!band.id) band.id = "sec-" + name.toLowerCase();
+      rows.push({ pid: pid, name: name, blurb: lab.getAttribute("data-blurb"), id: band.id });
+    });
+    if (!rows.length) return;
+
+    var narrow = function () { return host.clientWidth < 420; };
+
+    function render() {
+      var small = narrow();
+      var out = ['<span class="hdr headrow">' + pad("PID", 7, true) + " " +
+        pad("SECTION", small ? 12 : 13) + (small ? "" : "WHAT IS THERE") + "</span>"];
+      rows.forEach(function (r) {
+        var line = '<span class="pid">' + pad(r.pid, 7, true) + "</span> " +
+          esc(pad(r.name, small ? 12 : 13)) +
+          (small ? "" : '<span class="blurb">' + esc(r.blurb) + "</span>");
+        out.push('<a href="#' + r.id + '">' + line + "</a>");
+      });
+      host.innerHTML = "<pre>" + out.join("") + "</pre>";
+    }
+    render();
+    window.addEventListener("resize", render);
+
+    /* Smooth, but only for people who asked for motion. */
+    host.addEventListener("click", function (e) {
+      var a = e.target.closest("a");
+      if (!a) return;
+      var target = document.querySelector(a.getAttribute("href"));
+      if (!target) return;
+      e.preventDefault();
+      target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      history.replaceState(null, "", a.getAttribute("href"));
+    });
+
+    var top = document.getElementById("toTop");
+    if (top) {
+      top.addEventListener("click", function (e) {
+        e.preventDefault();
+        window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+      });
+    }
+
+    var copy = document.getElementById("copyRun");
+    var cmd = document.getElementById("runCmd");
+    if (copy && cmd) {
+      copy.addEventListener("click", function () {
+        var text = cmd.textContent;
+        var done = function () {
+          copy.textContent = "copied";
+          setTimeout(function () { copy.textContent = "copy"; }, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () { copy.textContent = "press ⌘C"; });
+        } else {
+          var sel = window.getSelection();
+          var range = document.createRange();
+          range.selectNodeContents(cmd);
+          sel.removeAllRanges(); sel.addRange(range);
+          copy.textContent = "press ⌘C";
+        }
+      });
+    }
   })();
 
   /* ================= the process field (three.js) =========================== */
