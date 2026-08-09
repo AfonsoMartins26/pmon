@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/afonsopm/process-monitor-go/internal/proc"
+	"github.com/AfonsoMartins26/pmon/internal/proc"
 )
 
 // Apply returns a filtered and ordered copy of procs.

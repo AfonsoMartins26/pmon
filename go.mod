@@ -1,4 +1,4 @@
-module github.com/afonsopm/process-monitor-go
+module github.com/AfonsoMartins26/pmon
 
 go 1.26.5
 

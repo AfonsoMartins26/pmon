@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/afonsopm/process-monitor-go/internal/actions"
-	"github.com/afonsopm/process-monitor-go/internal/proc"
-	"github.com/afonsopm/process-monitor-go/internal/view"
+	"github.com/AfonsoMartins26/pmon/internal/actions"
+	"github.com/AfonsoMartins26/pmon/internal/proc"
+	"github.com/AfonsoMartins26/pmon/internal/view"
 	tea "github.com/charmbracelet/bubbletea"
 )
 

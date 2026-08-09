@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"github.com/afonsopm/process-monitor-go/internal/proc"
+	"github.com/AfonsoMartins26/pmon/internal/proc"
 	tea "github.com/charmbracelet/bubbletea"
 )
 

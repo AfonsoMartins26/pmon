@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/afonsopm/process-monitor-go/internal/proc"
+	"github.com/AfonsoMartins26/pmon/internal/proc"
 )
 
 func TestApplySortsByEveryKey(t *testing.T) {

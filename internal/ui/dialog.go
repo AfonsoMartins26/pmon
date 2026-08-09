@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/afonsopm/process-monitor-go/internal/actions"
-	"github.com/afonsopm/process-monitor-go/internal/proc"
+	"github.com/AfonsoMartins26/pmon/internal/actions"
+	"github.com/AfonsoMartins26/pmon/internal/proc"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
