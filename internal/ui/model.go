@@ -177,17 +177,17 @@ func (m Model) View() string {
 	header := m.renderHeader()
 	header = lipgloss.NewStyle().Bold(true).Render(ansi.Truncate(header, m.width, ""))
 
-	status := fmt.Sprintf("%d processos", len(m.processes))
+	status := fmt.Sprintf("%d processes", len(m.processes))
 	if m.options.Filter != "" {
 		status = fmt.Sprintf(
-			"%d de %d processos • filtro: %q",
+			"%d of %d processes • filter: %q",
 			len(m.processes),
 			len(m.snapshot.Processes),
 			m.options.Filter,
 		)
 	}
 	if m.statusErr != nil {
-		errorStatus := "erro ao atualizar: " + m.statusErr.Error()
+		errorStatus := "refresh error: " + m.statusErr.Error()
 		if m.options.Filter == "" {
 			status = errorStatus
 		} else {
@@ -197,7 +197,7 @@ func (m Model) View() string {
 	if m.status != "" {
 		status = m.status
 		if m.statusErr != nil {
-			status += " • erro ao atualizar: " + m.statusErr.Error()
+			status += " • refresh error: " + m.statusErr.Error()
 		}
 	}
 
@@ -208,7 +208,7 @@ func (m Model) View() string {
 		ansi.Truncate(m.keys.footer(), m.width, ""),
 	}, "\n")
 
-	// SEAM: modos interativos são desenhados aqui por cima da tabela.
+	// SEAM: interactive modes are drawn here over the table.
 	switch m.mode {
 	case modeSearch:
 		return renderSearchBar(base, m.options.Filter, m.width)
@@ -398,11 +398,11 @@ func (m Model) updateRenice(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tea.KeyEnter:
 		nice, err := strconv.Atoi(m.niceInput)
 		if err != nil {
-			m.dialogError = "Valor inválido: introduza um número inteiro entre -20 e 19."
+			m.dialogError = "Invalid value: enter an integer between -20 and 19."
 			return m, nil
 		}
 		if nice < -20 || nice > 19 {
-			m.dialogError = "Valor inválido: o nice tem de estar entre -20 e 19."
+			m.dialogError = "Invalid value: the nice value must be between -20 and 19."
 			return m, nil
 		}
 
@@ -424,7 +424,7 @@ func (m Model) updateRenice(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *Model) openKill(signal actions.Signal) {
 	target, ok := m.selectedProcess()
 	if !ok {
-		m.status = "Nenhum processo selecionado."
+		m.status = "No process selected."
 		return
 	}
 	m.mode = modeKill
@@ -436,7 +436,7 @@ func (m *Model) openKill(signal actions.Signal) {
 func (m *Model) openRenice() {
 	target, ok := m.selectedProcess()
 	if !ok {
-		m.status = "Nenhum processo selecionado."
+		m.status = "No process selected."
 		return
 	}
 	m.mode = modeRenice
@@ -472,21 +472,21 @@ func actionStatus(result actionResultMsg) string {
 	if result.err != nil {
 		switch {
 		case errors.Is(result.err, actions.ErrNotPermitted):
-			return "Sem permissão: pode ser necessário usar sudo/privilégios para atuar sobre processos de outros utilizadores."
+			return "Permission denied: sudo or elevated privileges may be needed to act on processes owned by other users."
 		case errors.Is(result.err, actions.ErrNoSuchProcess):
-			return "O processo já não existe (provavelmente terminou entretanto)."
+			return "The process no longer exists (it probably exited in the meantime)."
 		case errors.Is(result.err, actions.ErrInvalidNice):
-			return "Valor de nice inválido: está fora do intervalo permitido [-20, 19]."
+			return "Invalid nice value: it is outside the allowed range [-20, 19]."
 		}
 		if result.kind == actionSignal {
-			return fmt.Sprintf("Erro ao enviar %s ao processo %d: %v", signalName(result.signal), result.pid, result.err)
+			return fmt.Sprintf("Error sending %s to process %d: %v", signalName(result.signal), result.pid, result.err)
 		}
-		return fmt.Sprintf("Erro ao alterar o nice do processo %d: %v", result.pid, result.err)
+		return fmt.Sprintf("Error changing the nice value of process %d: %v", result.pid, result.err)
 	}
 	if result.kind == actionSignal {
-		return fmt.Sprintf("%s enviado ao processo %d com sucesso.", signalName(result.signal), result.pid)
+		return fmt.Sprintf("%s sent to process %d successfully.", signalName(result.signal), result.pid)
 	}
-	return fmt.Sprintf("Nice do processo %d alterado para %d com sucesso.", result.pid, result.nice)
+	return fmt.Sprintf("Nice value of process %d changed to %d successfully.", result.pid, result.nice)
 }
 
 func (m Model) sortKey(msg tea.KeyMsg) (view.SortKey, bool) {

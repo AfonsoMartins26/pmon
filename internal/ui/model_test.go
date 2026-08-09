@@ -200,10 +200,10 @@ func TestViewShowsSortFilterStatusSearchBarAndEmptyMessage(t *testing.T) {
 
 	rendered := model.View()
 	for _, want := range []string{
-		"Pesquisar: absent",
+		"Search: absent",
 		"USER ↑",
-		"0 de 1 processos",
-		"Nenhum processo corresponde ao filtro.",
+		"0 of 1 processes",
+		"No processes match the filter.",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("View() missing %q:\n%s", want, rendered)
@@ -491,7 +491,7 @@ func TestDialogsCaptureCommandsAndKeepRefreshActive(t *testing.T) {
 	}
 }
 
-func TestActionSentinelErrorsProducePortugueseStatus(t *testing.T) {
+func TestActionSentinelErrorsProduceEnglishStatus(t *testing.T) {
 	tests := []struct {
 		name string
 		err  error
@@ -500,17 +500,17 @@ func TestActionSentinelErrorsProducePortugueseStatus(t *testing.T) {
 		{
 			name: "not permitted",
 			err:  errors.Join(errors.New("system call failed"), actions.ErrNotPermitted),
-			want: "Sem permissão: pode ser necessário usar sudo/privilégios para atuar sobre processos de outros utilizadores.",
+			want: "Permission denied: sudo or elevated privileges may be needed to act on processes owned by other users.",
 		},
 		{
 			name: "no such process",
 			err:  errors.Join(errors.New("system call failed"), actions.ErrNoSuchProcess),
-			want: "O processo já não existe (provavelmente terminou entretanto).",
+			want: "The process no longer exists (it probably exited in the meantime).",
 		},
 		{
 			name: "invalid nice",
 			err:  errors.Join(errors.New("system call failed"), actions.ErrInvalidNice),
-			want: "Valor de nice inválido: está fora do intervalo permitido [-20, 19].",
+			want: "Invalid nice value: it is outside the allowed range [-20, 19].",
 		},
 	}
 
@@ -544,7 +544,7 @@ func TestActionDialogsRenderCapturedProcessDetailsAndFooter(t *testing.T) {
 	model := actionTestModel(&fakeController{})
 	updated, _ := model.Update(runeMessage("K"))
 	model = updated.(Model)
-	for _, want := range []string{"SIGKILL", "PID: 202", "Utilizador: bob", "Comando: sleep 100", "k SIGTERM K SIGKILL r renice"} {
+	for _, want := range []string{"SIGKILL", "PID: 202", "User: bob", "Command: sleep 100", "k SIGTERM K SIGKILL r renice"} {
 		if !strings.Contains(model.View(), want) {
 			t.Fatalf("kill dialog/footer missing %q", want)
 		}
@@ -553,7 +553,7 @@ func TestActionDialogsRenderCapturedProcessDetailsAndFooter(t *testing.T) {
 	model.closeDialog()
 	updated, _ = model.Update(runeMessage("r"))
 	model = updated.(Model)
-	for _, want := range []string{"Alterar nice do PID 202", "Valor atual: 7", "Novo valor [-20, 19]"} {
+	for _, want := range []string{"Renice PID 202", "Current value: 7", "New value [-20, 19]"} {
 		if !strings.Contains(model.View(), want) {
 			t.Fatalf("renice dialog missing %q", want)
 		}

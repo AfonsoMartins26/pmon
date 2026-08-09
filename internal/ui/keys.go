@@ -25,29 +25,29 @@ func defaultKeyMap() keyMap {
 	return keyMap{
 		Up: key.NewBinding(
 			key.WithKeys("up"),
-			key.WithHelp("↑", "subir"),
+			key.WithHelp("↑", "up"),
 		),
 		Down: key.NewBinding(
 			key.WithKeys("down", "j"),
-			key.WithHelp("↓/j", "descer"),
+			key.WithHelp("↓/j", "down"),
 		),
 		PageUp: key.NewBinding(
 			key.WithKeys("pgup"),
-			key.WithHelp("pgup/pgdn", "página"),
+			key.WithHelp("pgup/pgdn", "page"),
 		),
 		PageDown: key.NewBinding(
 			key.WithKeys("pgdown"),
 		),
 		Home: key.NewBinding(
 			key.WithKeys("home"),
-			key.WithHelp("home/end", "início/fim"),
+			key.WithHelp("home/end", "start/end"),
 		),
 		End: key.NewBinding(
 			key.WithKeys("end"),
 		),
 		Search: key.NewBinding(
 			key.WithKeys("/"),
-			key.WithHelp("/", "pesquisar"),
+			key.WithHelp("/", "search"),
 		),
 		KillTerm: key.NewBinding(
 			key.WithKeys("k"),
@@ -75,11 +75,11 @@ func defaultKeyMap() keyMap {
 		),
 		Quit: key.NewBinding(
 			key.WithKeys("q", "ctrl+c"),
-			key.WithHelp("q", "sair"),
+			key.WithHelp("q", "quit"),
 		),
 	}
 }
 
 func (k keyMap) footer() string {
-	return "↑ ↓/j navegar  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u ordenar  •  / pesquisar  •  q sair"
+	return "↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit"
 }

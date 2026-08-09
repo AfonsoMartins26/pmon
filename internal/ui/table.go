@@ -33,9 +33,9 @@ func renderTable(processes []proc.Process, selected, offset, visibleRows, width 
 	header := formatTableRow("  ", pid, user, cpu, memory, command, commandWidth)
 	lines := []string{tableHeaderStyle.Render(ansi.Truncate(header, max(width, 1), ""))}
 	if len(processes) == 0 {
-		message := "Nenhum processo encontrado."
+		message := "No processes found."
 		if options.Filter != "" {
-			message = "Nenhum processo corresponde ao filtro."
+			message = "No processes match the filter."
 		}
 		lines = append(lines, ansi.Truncate(message, max(width, 1), ""))
 		return strings.Join(lines, "\n")

@@ -1,113 +1,115 @@
-# pmon — Process Monitor com ações (Go) 📊
+# pmon — Process Monitor with actions (Go) 📊
 
-> Um `htop` mas **com ações** — ver processos em tempo real num TUI e **matar / re-priorizar (renice)** processos diretamente pela interface.
+> `htop`, but **with actions** — watch processes live in a TUI and **kill or re-prioritise (renice)** them straight from the interface.
 
-**Área:** ⚙️ Baixo nível / Sistemas · **Linguagem:** Go · **Plataformas:** macOS e Linux
+**Area:** ⚙️ Low level / Systems · **Language:** Go · **Platforms:** macOS and Linux
 
 ---
 
 ```
-CPU  14.0%       ▁▁▁▁  MEM  69.1%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)
+CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)
       PID USER        CPU% ↓    MEM% COMMAND
->   64866 afonsopm      27.8     3.2 /Applications/Zen.app/Contents/MacOS/plugin-container.app/...
-      573 afonsopm      24.5     1.4 /Applications/Zen.app/Contents/MacOS/gpu-helper.app/...
-      505 afonsopm      24.4     0.6 /Applications/iTerm.app/Contents/MacOS/iTerm2
-    53703 afonsopm      11.1     2.6 python
-      485 afonsopm      11.1     3.7 /Applications/Zen.app/Contents/MacOS/zen
-     1079 afonsopm       4.5     0.7 .../XPCServices/VTDecoderXPCService.xpc/.../VTDecoderXPCService
-401 processos
-↑ ↓/j navegar  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u ordenar  •  / pesquisar  •  q sair
+>   64866 afonsopm      22.4     3.7 /Applications/Zen.app/.../plugin-container
+      505 afonsopm      21.2     0.7 /Applications/iTerm.app/Contents/MacOS/iTerm2
+      573 afonsopm      20.9     1.4 /Applications/Zen.app/.../Zen GPU Helper
+      485 afonsopm      14.8     3.6 /Applications/Zen.app/Contents/MacOS/zen
+    76746 afonsopm      12.6     0.1 /System/Library/Frameworks/AddressBook.framework/...
+    53703 afonsopm       9.5     2.5 python
+393 processes
+↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit
 ```
 
-## Correr
+## Running it
 
 ```sh
 go run ./cmd/pmon
 ```
 
-Ou compilar:
+Or build it:
 
 ```sh
 go build -o pmon ./cmd/pmon && ./pmon
 ```
 
-Requer Go 1.22+. Não precisa de privilégios para *ver* processos. Para agir sobre
-processos de outros utilizadores pode ser preciso `sudo` — a aplicação diz-to
-quando o sistema recusa.
+Requires Go 1.22+. No privileges are needed to *watch* processes. Acting on
+processes owned by other users may require `sudo` — the application tells you
+when the system refuses.
 
-## Teclas
+## Keys
 
-| Tecla | Ação |
+| Key | Action |
 |---|---|
-| `↑` / `↓` `j` | Navegar |
-| `pgup` `pgdn` `home` `end` | Saltar |
-| `c` `m` `p` `n` `u` | Ordenar por CPU, memória, PID, nome, utilizador |
-| repetir a mesma tecla | Inverter o sentido da ordenação |
-| `/` | Pesquisar (filtra nome, comando e utilizador) |
-| `k` | **SIGTERM** ao processo selecionado |
-| `K` | **SIGKILL** ao processo selecionado |
-| `r` | **Renice** — mudar a prioridade |
-| `q` `ctrl+c` | Sair |
+| `↑` / `↓` `j` | Move the selection |
+| `pgup` `pgdn` `home` `end` | Jump |
+| `c` `m` `p` `n` `u` | Sort by CPU, memory, PID, name, user |
+| same key again | Reverse the sort direction |
+| `/` | Search (filters name, command and user) |
+| `k` | **SIGTERM** the selected process |
+| `K` | **SIGKILL** the selected process |
+| `r` | **Renice** — change the priority |
+| `q` `ctrl+c` | Quit |
 
-Nenhuma ação destrutiva acontece sem um diálogo de confirmação. `k` está
-reservado ao SIGTERM, por isso subir na lista faz-se com `↑`.
+No destructive action happens without a confirmation dialog. `k` is reserved for
+SIGTERM, so moving up the list is done with `↑`.
 
-## O que faz
+## What it does
 
-- Lista processos em tempo real com refresh de 1 segundo — PID, utilizador, %CPU, %MEM e comando.
-- Ordena por qualquer coluna, nos dois sentidos, com o resultado imediato.
-- Filtra por texto em tempo real, sem parar o refresh.
-- **Mata** processos com SIGTERM ou SIGKILL, e **re-prioriza** com renice, sempre com confirmação.
-- Mostra CPU e memória globais no topo, com sparklines do histórico recente.
+- Lists processes live with a 1-second refresh — PID, user, %CPU, %MEM and command.
+- Sorts by any column, in either direction, applied immediately.
+- Filters by text as you type, without pausing the refresh.
+- **Kills** processes with SIGTERM or SIGKILL, and **reprioritises** them with renice, always behind a confirmation.
+- Shows system-wide CPU and memory at the top, with sparklines of the recent history.
 
-O `%CPU` é calculado por **delta** entre snapshots consecutivas, não é a média
-acumulada desde o arranque do processo — é por isso que os valores correspondem
-ao que está mesmo a consumir agora. A primeira snapshot mostra zeros, porque
-ainda não há intervalo com que comparar.
+`%CPU` is computed as a **delta** between consecutive snapshots rather than the
+cumulative average since the process started — which is why the numbers match
+what is actually burning CPU right now. The first snapshot shows zeros, because
+there is no interval to compare against yet.
 
-## Arquitetura
+## Architecture
 
 ```
-cmd/pmon            arranque do programa Bubble Tea
-internal/proc       recolha do estado do SO via gopsutil; %CPU por delta
-internal/actions    sinais e prioridades via syscalls, atrás de uma interface
-internal/view       ordenação e filtragem — funções puras, sem I/O
-internal/ui         o model Bubble Tea: tabela, modos, diálogos
-internal/sparkline  buffer circular e render em blocos ▁▂▃▄▅▆▇█
+cmd/pmon            starts the Bubble Tea program
+internal/proc       collects OS state via gopsutil; %CPU by delta
+internal/actions    signals and priorities via syscalls, behind an interface
+internal/view       sorting and filtering — pure functions, no I/O
+internal/ui         the Bubble Tea model: table, modes, dialogs
+internal/sparkline  ring buffer and rendering with ▁▂▃▄▅▆▇█
 ```
 
-Duas decisões que moldaram o resto:
+Two decisions shaped everything else:
 
-**A seleção segue o PID, não a linha.** Com a lista a reordenar a cada segundo, seguir
-o índice faria a seleção saltar para outro processo. Segue o PID — mas só depois de
-mexeres o cursor, senão o arranque prendia-se ao processo que por acaso ordenasse
-primeiro na snapshot inicial (em que todos têm CPU zero) e arrastava a vista para
-longe do topo.
+**The selection follows the PID, not the row.** With the list reordering every
+second, following the index would make the selection jump to a different
+process. It follows the PID instead — but only once you have moved the cursor,
+otherwise startup would pin it to whichever process happened to sort first in
+the initial snapshot (where everything reads zero CPU) and drag the view away
+from the top.
 
-**O PID alvo é fixado quando o diálogo abre.** Se a lista reordenar entre carregares
-em `k` e confirmares, o sinal vai à mesma para o processo que escolheste. É a
-diferença entre matar o que querias e matar o que passou a estar naquela linha.
+**The target PID is captured when the dialog opens.** If the list reorders
+between pressing `k` and confirming, the signal still goes to the process you
+picked. That is the difference between killing what you meant to kill and
+killing whatever moved into that row.
 
-**No macOS**, `PPID`, utilizador, nice e estado vêm de uma única chamada em lote ao
-`ps`, em vez de um subprocesso por PID. Uma recolha de 400 processos leva ~35 ms,
-com folga larga para o refresh de 1 s.
+**On macOS**, `PPID`, user, nice and status come from a single batched `ps` call
+rather than one subprocess per PID. Collecting 400 processes takes ~35 ms, well
+inside the 1 s refresh budget.
 
-## Testes
+## Tests
 
 ```sh
 go test ./...
 ```
 
-Nenhum teste envia sinais reais nem altera prioridades de processos reais: as
-syscalls estão atrás de uma interface e os testes correm contra um fake.
+No test sends real signals or changes the priority of real processes: the
+syscalls sit behind an interface and the tests run against a fake.
 
-## GIF da demo
+## Demo GIF
 
-Ainda por gravar. Com [`vhs`](https://github.com/charmbracelet/vhs) instalado:
+Not recorded yet. With [`vhs`](https://github.com/charmbracelet/vhs) installed:
 
 ```sh
 brew install vhs
 vhs demo.tape
 ```
 
-O ficheiro `demo.tape` já está no repositório e produz `demo.gif`.
+`demo.tape` is in the repository and produces `demo.gif`.

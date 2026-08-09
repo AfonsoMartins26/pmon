@@ -20,24 +20,24 @@ func renderKillDialog(base string, target proc.Process, signal actions.Signal, w
 		command = target.Name
 	}
 	content := strings.Join([]string{
-		fmt.Sprintf("Confirmar %s", signalName(signal)),
-		fmt.Sprintf("PID: %d  Utilizador: %s", target.PID, target.User),
-		"Comando: " + command,
-		"s/y/Enter confirma • Esc/n/outra tecla cancela",
+		fmt.Sprintf("Confirm %s", signalName(signal)),
+		fmt.Sprintf("PID: %d  User: %s", target.PID, target.User),
+		"Command: " + command,
+		"s/y/Enter confirms • Esc/n/other key cancels",
 	}, "\n")
 	return renderDialog(base, content, width)
 }
 
 func renderReniceDialog(base string, target proc.Process, input, validationError string, width int) string {
 	lines := []string{
-		fmt.Sprintf("Alterar nice do PID %d", target.PID),
-		fmt.Sprintf("Valor atual: %d", target.Nice),
-		"Novo valor [-20, 19]: " + input + "▏",
+		fmt.Sprintf("Renice PID %d", target.PID),
+		fmt.Sprintf("Current value: %d", target.Nice),
+		"New value [-20, 19]: " + input + "▏",
 	}
 	if validationError != "" {
 		lines = append(lines, validationError)
 	}
-	lines = append(lines, "Enter aplica • Esc cancela")
+	lines = append(lines, "Enter applies • Esc cancels")
 	return renderDialog(base, strings.Join(lines, "\n"), width)
 }
 
