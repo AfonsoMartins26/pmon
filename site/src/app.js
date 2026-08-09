@@ -86,7 +86,9 @@
     barWhere.textContent = marks[section] ? marks[section].name : "";
   }
 
-  /* ================= the playable terminal ================================= */
+  /* ================= a terminal you can drive ==============================
+     One component, several instances. The hero gets the whole key map; each
+     section mounts a smaller one wired to the thing that section explains. */
 
   var SEED = [
     [64866, "afonsopm", "plugin-container", "/Applications/Zen.app/…/plugin-container", 22.4, 3.7, 0],
@@ -102,262 +104,343 @@
     [473, "root", "trustd", "/usr/libexec/trustd --agent", 0.2, 0.1, 0],
     [171, "root", "loginwindow", "/System/Library/CoreServices/loginwindow.app/…", 0.1, 0.2, 0]
   ];
-
-  var S = {
-    procs: SEED.map(function (p) {
+  function seedProcs() {
+    return SEED.map(function (p) {
       return { pid: p[0], user: p[1], name: p[2], cmd: p[3], cpu: p[4], mem: p[5], nice: p[6] };
-    }),
-    key: "cpu", desc: true, filter: "", mode: "normal",
-    cursor: 0, selectedPid: 0, pinned: false,
-    target: null, signal: "", niceInput: "", dialogError: "",
-    status: "", hist: []
-  };
-
-  var out = document.getElementById("heroOut");
-  var play = document.getElementById("play");
-  var hint = document.getElementById("playHint");
-
-  function visible() {
-    var f = S.filter.toLowerCase();
-    var list = S.procs.filter(function (p) {
-      if (!f) return true;
-      return (p.name + " " + p.cmd + " " + p.user).toLowerCase().indexOf(f) >= 0;
     });
-    var k = S.key, desc = S.desc;
-    list.sort(function (a, b) {
-      var o = 0;
-      if (k === "cpu") o = a.cpu - b.cpu;
-      else if (k === "mem") o = a.mem - b.mem;
-      else if (k === "pid") o = a.pid - b.pid;
-      else if (k === "name") o = a.name.localeCompare(b.name);
-      else if (k === "user") o = a.user.localeCompare(b.user);
-      if (o !== 0) return desc ? -o : o;
-      return a.pid - b.pid;   /* stable tiebreak, exactly as the program does */
-    });
-    return list;
-  }
-
-  function reselect(list) {
-    if (!list.length) { S.cursor = 0; S.selectedPid = 0; return; }
-    if (!S.pinned) { S.cursor = 0; S.selectedPid = list[0].pid; return; }
-    var at = -1;
-    for (var i = 0; i < list.length; i++) if (list[i].pid === S.selectedPid) { at = i; break; }
-    if (at < 0) at = Math.min(S.cursor, list.length - 1);
-    S.cursor = Math.max(0, at);
-    S.selectedPid = list[S.cursor].pid;
   }
 
   var COLS = { cpu: "CPU%", mem: "MEM%", pid: "PID", name: "COMMAND", user: "USER" };
 
-  /* How many characters actually fit. The real program asks the terminal; here
-     we measure the box, and drop columns rather than scroll sideways. */
-  var gauge = null;
-  function capacity() {
-    var box = out.parentElement;
-    if (!gauge) {
-      gauge = document.createElement("span");
-      gauge.textContent = "0123456789";
-      gauge.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
-      box.appendChild(gauge);
-    }
-    var per = gauge.getBoundingClientRect().width / 10;
-    if (!per) return 96;
-    var cs = getComputedStyle(box);
-    var inner = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    return Math.max(24, Math.floor(inner / per));
-  }
+  function Term(screen, cfg) {
+    cfg = cfg || {};
+    var S = {
+      procs: cfg.procs || seedProcs(),
+      key: cfg.key || "cpu", desc: cfg.desc !== false,
+      filter: cfg.filter || "", mode: "normal",
+      cursor: 0, selectedPid: 0, pinned: false,
+      target: null, signal: "", niceInput: "", dialogError: "",
+      status: "", hist: [], rows: cfg.rows || 7
+    };
 
-  function box(lines, cls, width) {
-    var w = Math.max(18, Math.min(width - 2, 54));
-    var o = ['<span class="' + cls + '">╭' + "─".repeat(w) + "╮</span>"];
-    for (var i = 0; i < lines.length; i++) {
-      o.push('<span class="' + cls + '">│ ' + pad(lines[i].slice(0, w - 2), w - 1) + "│</span>");
-    }
-    o.push('<span class="' + cls + '">╰' + "─".repeat(w) + "╯</span>");
-    return o;
-  }
+    var pre = document.createElement("pre");
+    screen.textContent = "";
+    screen.appendChild(pre);
 
-  function draw() {
-    var list = visible();
-    reselect(list);
-    var cap = capacity();
-    var full = cap >= 84;      /* user column and full command paths          */
-    var wide = cap >= 52;      /* user column                                 */
-
-    var sys = 0;
-    for (var i = 0; i < S.procs.length; i++) sys += S.procs[i].cpu;
-    sys = Math.min(99, sys / 1.9);
-
-    var arrow = S.desc ? "↓" : "↑";
-    function head(label) {
-      return label === COLS[S.key] ? label + " " + arrow : label + "  ";
+    var gauge = null;
+    function capacity() {
+      if (!gauge) {
+        gauge = document.createElement("span");
+        gauge.setAttribute("aria-hidden", "true");
+        gauge.textContent = "0123456789";
+        gauge.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+        screen.appendChild(gauge);
+      }
+      var per = gauge.getBoundingClientRect().width / 10;
+      if (!per) return 96;
+      var cs = getComputedStyle(screen);
+      var inner = screen.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      return Math.max(24, Math.floor(inner / per));
     }
 
-    var lines = [];
-    var head1 = "CPU " + pad(sys.toFixed(1), 5, true) + "% " +
-      '<span class="val">' + spark(S.hist, full ? 10 : 4) + "</span>" +
-      "  MEM  69.2% " + '<span class="val">' + (full ? "▅▅▅▅▅▄▄▅▅▅" : "▅▅▅▅") + "</span>";
-    if (full) head1 += " (16.6 GiB / 24.0 GiB)";
-    lines.push('<span class="hdr">' + head1 + "</span>");
-
-    if (S.mode === "search") {
-      lines.push('<span class="val">Search: ' + esc(S.filter) + '<span class="cursor">▏</span></span>');
-    }
-    if (S.mode === "kill" && S.target) {
-      var kl = full
-        ? ["Confirm " + S.signal, "PID: " + S.target.pid + "  User: " + S.target.user,
-           "Command: " + S.target.cmd, "s/y/Enter confirms • Esc/n/other key cancels"]
-        : ["Confirm " + S.signal, "PID: " + S.target.pid, "User: " + S.target.user,
-           "Command: " + S.target.name, "s/y/Enter confirms", "Esc/n/other key cancels"];
-      lines = lines.concat(box(kl, "warn", cap));
-    }
-    if (S.mode === "renice" && S.target) {
-      var rl = ["Renice PID " + S.target.pid, "Current value: " + S.target.nice,
-                "New value [-20, 19]: " + S.niceInput + "▏"];
-      if (S.dialogError) rl.push(S.dialogError);
-      rl.push(full ? "Enter applies • Esc cancels" : "Enter applies");
-      if (!full) rl.push("Esc cancels");
-      lines = lines.concat(box(rl, "val", cap));
+    function visible() {
+      var f = S.filter.toLowerCase();
+      var list = S.procs.filter(function (p) {
+        if (!f) return true;
+        return (p.name + " " + p.cmd + " " + p.user).toLowerCase().indexOf(f) >= 0;
+      });
+      var k = S.key, desc = S.desc;
+      list.sort(function (a, b) {
+        var o = 0;
+        if (k === "cpu") o = a.cpu - b.cpu;
+        else if (k === "mem") o = a.mem - b.mem;
+        else if (k === "pid") o = a.pid - b.pid;
+        else if (k === "name") o = a.name.localeCompare(b.name);
+        else if (k === "user") o = a.user.localeCompare(b.user);
+        if (o !== 0) return desc ? -o : o;
+        return a.pid - b.pid;    /* stable tiebreak, as the program does */
+      });
+      return list;
     }
 
-    var header = full
-      ? pad(head("PID"), 9, true) + " " + pad(head("USER"), 11) + pad(head("CPU%"), 7, true) +
-        pad(head("MEM%"), 8, true) + " " + head("COMMAND")
-      : wide
-        ? pad(head("PID"), 7, true) + " " + pad(head("USER"), 10) + pad(head("CPU%"), 7, true) +
-          pad(head("MEM%"), 7, true) + " " + head("COMMAND")
-        : pad(head("PID"), 7, true) + pad(head("CPU%"), 7, true) + pad(head("MEM%"), 7, true) +
-          " " + head("COMMAND");
-    lines.push('<span class="hdr">' + header + "</span>");
+    function reselect(list) {
+      if (!list.length) { S.cursor = 0; S.selectedPid = 0; return; }
+      if (!S.pinned) { S.cursor = 0; S.selectedPid = list[0].pid; return; }
+      var at = -1;
+      for (var i = 0; i < list.length; i++) if (list[i].pid === S.selectedPid) { at = i; break; }
+      if (at < 0) at = Math.min(S.cursor, list.length - 1);
+      S.cursor = Math.max(0, at);
+      S.selectedPid = list[S.cursor].pid;
+    }
 
-    var show = Math.min(7, list.length);
-    for (var r = 0; r < show; r++) {
-      var p = list[r];
-      var row = full
-        ? pad(p.pid, 8, true) + " " + pad(p.user, 11) + pad(p.cpu.toFixed(1), 6, true) +
-          pad(p.mem.toFixed(1), 8, true) + " " + p.cmd
+    function box(lines, cls, width) {
+      var w = Math.max(18, Math.min(width - 2, 54));
+      var o = ['<span class="' + cls + '">╭' + "─".repeat(w) + "╮</span>"];
+      for (var i = 0; i < lines.length; i++) {
+        o.push('<span class="' + cls + '">│ ' + pad(lines[i].slice(0, w - 2), w - 1) + "│</span>");
+      }
+      o.push('<span class="' + cls + '">╰' + "─".repeat(w) + "╯</span>");
+      return o;
+    }
+
+    function draw() {
+      var list = visible();
+      reselect(list);
+      var cap = capacity();
+      var full = cap >= 84, wide = cap >= 52;
+
+      var sys = 0;
+      for (var i = 0; i < S.procs.length; i++) sys += S.procs[i].cpu;
+      sys = Math.min(99, sys / 1.9);
+
+      var arrow = S.desc ? "↓" : "↑";
+      function head(label, key) {
+        var txt = label === COLS[S.key] ? label + " " + arrow : label + "  ";
+        if (!cfg.clickHeader || !key) return txt;
+        return '<span class="colbtn" data-col="' + key + '" role="button" tabindex="0">' + txt + "</span>";
+      }
+
+      var lines = [];
+      var h1 = "CPU " + pad(sys.toFixed(1), 5, true) + "% " +
+        '<span class="val">' + spark(S.hist, full ? 10 : 4) + "</span>" +
+        "  MEM  69.2% " + '<span class="val">' + (full ? "▅▅▅▅▅▄▄▅▅▅" : "▅▅▅▅") + "</span>";
+      if (full) h1 += " (16.6 GiB / 24.0 GiB)";
+      lines.push('<span class="hdr">' + h1 + "</span>");
+
+      if (S.mode === "search") {
+        lines.push('<span class="val">Search: ' + esc(S.filter) + '<span class="cursor">▏</span></span>');
+      }
+      if (S.mode === "kill" && S.target) {
+        lines = lines.concat(box(full
+          ? ["Confirm " + S.signal, "PID: " + S.target.pid + "  User: " + S.target.user,
+             "Command: " + S.target.cmd, "s/y/Enter confirms • Esc/n/other key cancels"]
+          : ["Confirm " + S.signal, "PID: " + S.target.pid, "User: " + S.target.user,
+             "Command: " + S.target.name, "s/y/Enter confirms", "Esc/n/other key cancels"],
+          "warn", cap));
+      }
+      if (S.mode === "renice" && S.target) {
+        var rl = ["Renice PID " + S.target.pid, "Current value: " + S.target.nice,
+                  "New value [-20, 19]: " + S.niceInput + "▏"];
+        if (S.dialogError) rl.push(S.dialogError);
+        rl.push(full ? "Enter applies • Esc cancels" : "Enter applies");
+        if (!full) rl.push("Esc cancels");
+        lines = lines.concat(box(rl, "val", cap));
+      }
+
+      var header = full
+        ? pad(head("PID", "pid"), 9, true) + " " + pad(head("USER", "user"), 11) +
+          pad(head("CPU%", "cpu"), 7, true) + pad(head("MEM%", "mem"), 8, true) + " " + head("COMMAND", "name")
         : wide
-          ? pad(p.pid, 6, true) + " " + pad(p.user, 10) + pad(p.cpu.toFixed(1), 6, true) +
-            pad(p.mem.toFixed(1), 7, true) + " " + p.name
-          : pad(p.pid, 6, true) + pad(p.cpu.toFixed(1), 7, true) +
-            pad(p.mem.toFixed(1), 7, true) + " " + p.name;
-      row = row.slice(0, cap - 1);
-      if (r === S.cursor) lines.push('<span class="sel">&gt;' + esc(row) + "</span>");
-      else lines.push(" " + esc(row));
-    }
-    if (!list.length) {
-      lines.push('<span class="foot">' + (S.filter ? "No processes match the filter." : "No processes found.") + "</span>");
-    }
+          ? pad(head("PID", "pid"), 7, true) + " " + pad(head("USER", "user"), 10) +
+            pad(head("CPU%", "cpu"), 7, true) + pad(head("MEM%", "mem"), 7, true) + " " + head("COMMAND", "name")
+          : pad(head("PID", "pid"), 7, true) + pad(head("CPU%", "cpu"), 7, true) +
+            pad(head("MEM%", "mem"), 7, true) + " " + head("COMMAND", "name");
+      lines.push('<span class="hdr">' + header + "</span>");
 
-    var status = list.length + " processes";
-    if (S.filter) {
-      status = full
-        ? list.length + " of " + S.procs.length + ' processes • filter: "' + S.filter + '"'
-        : list.length + " of " + S.procs.length + ' • "' + S.filter + '"';
-    }
-    if (S.status) status = S.status;
-    lines.push('<span class="foot">' + esc(status.slice(0, cap - 1)) + "</span>");
+      var show = Math.min(S.rows, list.length);
+      for (var r = 0; r < show; r++) {
+        var p = list[r];
+        var row = full
+          ? pad(p.pid, 8, true) + " " + pad(p.user, 11) + pad(p.cpu.toFixed(1), 6, true) +
+            pad(p.mem.toFixed(1), 8, true) + " " + p.cmd
+          : wide
+            ? pad(p.pid, 6, true) + " " + pad(p.user, 10) + pad(p.cpu.toFixed(1), 6, true) +
+              pad(p.mem.toFixed(1), 7, true) + " " + p.name
+            : pad(p.pid, 6, true) + pad(p.cpu.toFixed(1), 7, true) +
+              pad(p.mem.toFixed(1), 7, true) + " " + p.name;
+        row = row.slice(0, cap - 1);
+        lines.push(r === S.cursor
+          ? '<span class="sel">&gt;' + esc(row) + "</span>"
+          : " " + esc(row));
+      }
+      if (!list.length) {
+        lines.push('<span class="foot">' +
+          (S.filter ? "No processes match the filter." : "No processes found.") + "</span>");
+      }
 
-    var keyline = full
-      ? "↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit"
-      : "↑↓/j move • k/K signal • r renice • c/m/p/n/u sort • / search • q quit";
-    lines.push('<span class="foot wrapline">' + keyline + "</span>");
+      var status = list.length + " processes";
+      if (S.filter) {
+        status = full
+          ? list.length + " of " + S.procs.length + ' processes • filter: "' + S.filter + '"'
+          : list.length + " of " + S.procs.length + ' • "' + S.filter + '"';
+      }
+      if (S.status) status = S.status;
+      lines.push('<span class="foot">' + esc(status.slice(0, cap - 1)) + "</span>");
 
-    out.innerHTML = lines.join("\n");
-  }
+      if (cfg.footer !== false) {
+        lines.push('<span class="foot wrapline">' + (full
+          ? "↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit"
+          : "↑↓/j move • k/K signal • r renice • c/m/p/n/u sort • / search • q quit") + "</span>");
+      }
 
-  function sortBy(key) {
-    if (S.key === key) S.desc = !S.desc;
-    else { S.key = key; S.desc = (key === "cpu" || key === "mem"); }
-    S.status = "";
-  }
-
-  function apply(signal) {
-    var t = S.target;                       /* captured when the dialog opened */
-    S.procs = S.procs.filter(function (p) { return p.pid !== t.pid; });
-    S.status = "Sent " + signal + " to process " + t.pid + ".";
-    S.pinned = false;
-    S.mode = "normal"; S.target = null;
-  }
-
-  function keyDown(e) {
-    var k = e.key;
-    if (k === "Tab") return;                 /* leave focus escape working     */
-    e.preventDefault();
-    S.status = "";
-
-    if (S.mode === "search") {
-      if (k === "Escape") { S.filter = ""; S.mode = "normal"; }
-      else if (k === "Enter") { S.mode = "normal"; }
-      else if (k === "Backspace") { S.filter = S.filter.slice(0, -1); }
-      else if (k.length === 1) { S.filter += k; }   /* every key is literal    */
-      draw(); return;
+      pre.innerHTML = lines.join("\n");
     }
 
-    if (S.mode === "kill") {
-      if (k === "s" || k === "y" || k === "Enter") apply(S.signal);
-      else { S.mode = "normal"; S.target = null; S.status = "Cancelled."; }
-      draw(); return;
+    function sortBy(key) {
+      if (S.key === key) S.desc = !S.desc;
+      else { S.key = key; S.desc = (key === "cpu" || key === "mem"); }
+      S.status = "";
     }
 
-    if (S.mode === "renice") {
-      if (k === "Escape") { S.mode = "normal"; S.target = null; S.niceInput = ""; S.dialogError = ""; }
-      else if (k === "Backspace") { S.niceInput = S.niceInput.slice(0, -1); S.dialogError = ""; }
-      else if (k === "Enter") {
-        var v = parseInt(S.niceInput, 10);
-        if (S.niceInput === "" || isNaN(v) || v < -20 || v > 19) {
-          S.dialogError = "Value out of range [-20, 19].";
-        } else {
-          S.target.nice = v;
-          S.status = "Changed priority of " + S.target.pid + " to " + v + ".";
-          S.mode = "normal"; S.target = null; S.niceInput = ""; S.dialogError = "";
-        }
-      } else if (/^[-0-9]$/.test(k)) { S.niceInput += k; S.dialogError = ""; }
-      draw(); return;
+    function apply(signal) {
+      var t = S.target;                    /* captured when the dialog opened */
+      S.procs = S.procs.filter(function (p) { return p.pid !== t.pid; });
+      S.status = "Sent " + signal + " to process " + t.pid + ".";
+      S.pinned = false; S.mode = "normal"; S.target = null;
+      if (cfg.onKill) cfg.onKill(t);
     }
 
-    var list = visible();
-    var move = 0;
-    if (k === "ArrowDown" || k === "j") move = 1;
-    else if (k === "ArrowUp") move = -1;
-    else if (k === "PageDown") move = 5;
-    else if (k === "PageUp") move = -5;
-    else if (k === "Home") { S.cursor = 0; S.pinned = true; }
-    else if (k === "End") { S.cursor = list.length - 1; S.pinned = true; }
-    else if (k === "c") sortBy("cpu");
-    else if (k === "m") sortBy("mem");
-    else if (k === "p") sortBy("pid");
-    else if (k === "n") sortBy("name");
-    else if (k === "u") sortBy("user");
-    else if (k === "/") { S.mode = "search"; }
-    else if (k === "k" || k === "K") {
-      if (list.length) {
+    function send(k) {
+      S.status = "";
+
+      if (S.mode === "search") {
+        if (k === "Escape") { S.filter = ""; S.mode = "normal"; }
+        else if (k === "Enter") S.mode = "normal";
+        else if (k === "Backspace") S.filter = S.filter.slice(0, -1);
+        else if (k.length === 1) S.filter += k;      /* every key is literal */
+        draw(); return;
+      }
+      if (S.mode === "kill") {
+        if (k === "s" || k === "y" || k === "Enter") apply(S.signal);
+        else { S.mode = "normal"; S.target = null; S.status = "Cancelled."; }
+        draw(); return;
+      }
+      if (S.mode === "renice") {
+        if (k === "Escape") { S.mode = "normal"; S.target = null; S.niceInput = ""; S.dialogError = ""; }
+        else if (k === "Backspace") { S.niceInput = S.niceInput.slice(0, -1); S.dialogError = ""; }
+        else if (k === "Enter") {
+          var v = parseInt(S.niceInput, 10);
+          if (S.niceInput === "" || isNaN(v) || v < -20 || v > 19) {
+            S.dialogError = "Value out of range [-20, 19].";
+          } else {
+            S.target.nice = v;
+            S.status = "Changed priority of " + S.target.pid + " to " + v + ".";
+            S.mode = "normal"; S.target = null; S.niceInput = ""; S.dialogError = "";
+          }
+        } else if (/^[-0-9]$/.test(k)) { S.niceInput += k; S.dialogError = ""; }
+        draw(); return;
+      }
+
+      var list = visible(), move = 0;
+      if (k === "ArrowDown" || k === "j") move = 1;
+      else if (k === "ArrowUp") move = -1;
+      else if (k === "PageDown") move = 5;
+      else if (k === "PageUp") move = -5;
+      else if (k === "Home") { S.cursor = 0; S.pinned = true; }
+      else if (k === "End") { S.cursor = list.length - 1; S.pinned = true; }
+      else if (k === "c") sortBy("cpu");
+      else if (k === "m") sortBy("mem");
+      else if (k === "p") sortBy("pid");
+      else if (k === "n") sortBy("name");
+      else if (k === "u") sortBy("user");
+      else if (k === "/") S.mode = "search";
+      else if ((k === "k" || k === "K") && list.length) {
         S.target = list[Math.min(S.cursor, list.length - 1)];
         S.signal = k === "K" ? "SIGKILL" : "SIGTERM";
         S.mode = "kill";
-      }
-    } else if (k === "r") {
-      if (list.length) {
+      } else if (k === "r" && list.length) {
         S.target = list[Math.min(S.cursor, list.length - 1)];
         S.niceInput = ""; S.dialogError = ""; S.mode = "renice";
+      } else if (k === "q") {
+        S.status = "q quits the real program. This one stays.";
       }
-    } else if (k === "q") {
-      S.status = "q quits the real program. This one stays.";
+
+      if (move) {
+        S.pinned = true;
+        S.cursor = clamp(S.cursor + move, 0, Math.max(0, list.length - 1));
+      }
+      if (S.pinned) {
+        var l2 = visible();
+        if (l2.length) { S.cursor = clamp(S.cursor, 0, l2.length - 1); S.selectedPid = l2[S.cursor].pid; }
+      }
+      draw();
     }
 
-    if (move) {
-      S.pinned = true;
-      S.cursor = clamp(S.cursor + move, 0, Math.max(0, list.length - 1));
+    /* Values drift the way a real machine's do, so the tables never look posed. */
+    function tick() {
+      for (var i = 0; i < S.procs.length; i++) {
+        var p = S.procs[i];
+        p.cpu = clamp(p.cpu + (Math.random() - 0.48) * 5, 0.1, 46);
+        p.mem = clamp(p.mem + (Math.random() - 0.5) * 0.2, 0.1, 9);
+      }
+      S.hist.push(Math.min(99, S.procs.reduce(function (a, p) { return a + p.cpu; }, 0) / 1.9));
+      if (S.hist.length > 10) S.hist.shift();
+      draw();
     }
-    if (S.pinned && list.length) {
-      var l2 = visible();
-      S.cursor = clamp(S.cursor, 0, l2.length - 1);
-      S.selectedPid = l2[S.cursor].pid;
+
+    if (cfg.clickHeader) {
+      screen.addEventListener("click", function (e) {
+        var b = e.target.closest(".colbtn");
+        if (b) { sortBy(b.getAttribute("data-col")); draw(); }
+      });
+      screen.addEventListener("keydown", function (e) {
+        var b = e.target.closest(".colbtn");
+        if (b && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault(); sortBy(b.getAttribute("data-col")); draw();
+        }
+      });
     }
+
     draw();
+    window.addEventListener("resize", draw);
+
+    var timer = null;
+    if (!reduced && cfg.live !== false && "IntersectionObserver" in window) {
+      new IntersectionObserver(function (en) {
+        if (en[0].isIntersecting && !timer) timer = setInterval(tick, 1000);
+        else if (!en[0].isIntersecting && timer) { clearInterval(timer); timer = null; }
+      }, { threshold: 0.04 }).observe(screen);
+    }
+
+    return {
+      S: S, draw: draw, send: send, visible: visible,
+      pause: function () { if (timer) { clearInterval(timer); timer = null; } },
+      tick: tick
+    };
   }
 
-  play.addEventListener("keydown", keyDown);
+  /* ---- small helpers for building controls ---- */
+
+  function controls(after) {
+    var el = document.createElement("div");
+    el.className = "controls";
+    after.parentNode.insertBefore(el, after.nextSibling);
+    return el;
+  }
+  function chip(parent, label, hint, cls) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "chip" + (cls ? " " + cls : "");
+    b.innerHTML = esc(label) + (hint ? "<small>" + esc(hint) + "</small>" : "");
+    parent.appendChild(b);
+    return b;
+  }
+  function label(parent, text) {
+    var s = document.createElement("span");
+    s.className = "lbl";
+    s.textContent = text;
+    parent.appendChild(s);
+    return s;
+  }
+  function verdict(after) {
+    var el = document.createElement("p");
+    el.className = "verdict";
+    el.setAttribute("role", "status");
+    after.parentNode.insertBefore(el, after.nextSibling);
+    return el;
+  }
+
+  /* ================= the hero terminal ===================================== */
+
+  var play = document.getElementById("play");
+  var hint = document.getElementById("playHint");
+  var hero = Term(document.getElementById("heroScreen"), { clickHeader: true });
+
+  play.addEventListener("keydown", function (e) {
+    if (e.key === "Tab") return;
+    e.preventDefault();
+    hero.send(e.key);
+  });
   play.addEventListener("focus", function () {
     play.classList.add("live");
     hint.innerHTML = '<span class="on">Listening — try c, m, /, k, r</span>';
@@ -370,29 +453,270 @@
     var b = e.target.closest(".chip");
     if (!b) return;
     play.focus();
-    keyDown({ key: b.getAttribute("data-key"), preventDefault: function () {} });
+    hero.send(b.getAttribute("data-key"));
   });
 
-  /* Processes drift and occasionally reshuffle, as they do on a real machine. */
-  function tick() {
-    for (var i = 0; i < S.procs.length; i++) {
-      var p = S.procs[i];
-      p.cpu = clamp(p.cpu + (Math.random() - 0.48) * 5, 0.1, 46);
-      p.mem = clamp(p.mem + (Math.random() - 0.5) * 0.2, 0.1, 9);
-    }
-    S.hist.push(Math.min(99, S.procs.reduce(function (a, p) { return a + p.cpu; }, 0) / 1.9));
-    if (S.hist.length > 10) S.hist.shift();
-    draw();
-  }
+  /* ================= one demo per section ================================== */
 
-  draw();
-  if (!reduced) {
-    var timer = null;
-    new IntersectionObserver(function (en) {
-      if (en[0].isIntersecting && !timer) timer = setInterval(tick, 1000);
-      else if (!en[0].isIntersecting && timer) { clearInterval(timer); timer = null; }
-    }, { threshold: 0.04 }).observe(play);
-  }
+  function demo(name) { return document.querySelector('[data-demo="' + name + '"]'); }
+
+  /* --- sorting: press a column, press it again to reverse ---------------- */
+  (function () {
+    var el = demo("sort");
+    if (!el) return;
+    var t = Term(el, { rows: 6, footer: false, clickHeader: true });
+    var c = controls(el);
+    label(c, "Sort by");
+    [["c", "cpu"], ["m", "mem"], ["p", "pid"], ["n", "name"], ["u", "user"]].forEach(function (k) {
+      chip(c, k[0], k[1]).addEventListener("click", function () { t.send(k[0]); });
+    });
+    var v = verdict(c);
+    v.innerHTML = "The column header carries the arrow. Press the same key again to reverse it — and watch the ties: equal values always fall back to PID ascending, so rows never shuffle on their own.";
+  })();
+
+  /* --- search: type, and watch the count ---------------------------------- */
+  (function () {
+    var el = demo("search");
+    if (!el) return;
+    var t = Term(el, { rows: 6, footer: false });
+    var c = controls(el);
+    label(c, "Filter");
+    var input = document.createElement("input");
+    input.type = "text";
+    input.placeholder = "zen, root, python…";
+    input.setAttribute("aria-label", "Filter the process list");
+    c.appendChild(input);
+    input.addEventListener("input", function () {
+      t.S.filter = input.value;
+      t.S.pinned = false;
+      t.draw();
+    });
+    [["zen", "app"], ["root", "user"], ["xyz", "no match"]].forEach(function (x) {
+      chip(c, x[0], x[1]).addEventListener("click", function () {
+        input.value = x[0];
+        input.dispatchEvent(new Event("input"));
+      });
+    });
+    var v = verdict(c);
+    v.innerHTML = "It matches the name, the full command and the owner, case-insensitively. The refresh keeps running underneath — a filtered view is still a live view.";
+  })();
+
+  /* --- signals: prove the target cannot drift ----------------------------- */
+  (function () {
+    var el = demo("signals");
+    if (!el) return;
+    var t = Term(el, { rows: 5, footer: false, live: false });
+    var c = controls(el);
+    var v = verdict(c);
+
+    var open = chip(c, "k", "open SIGTERM", "hot");
+    var shuffle = chip(c, "↻", "let it refresh");
+    var confirm = chip(c, "Enter", "confirm", "hot");
+    var cancel = chip(c, "Esc", "cancel");
+    var reset = chip(c, "↺", "reset");
+
+    var aimed = null;
+    function sync() {
+      var dialog = t.S.mode === "kill";
+      shuffle.disabled = !dialog;
+      confirm.disabled = !dialog;
+      cancel.disabled = !dialog;
+      open.disabled = dialog;
+      [shuffle, confirm, cancel, open].forEach(function (b) {
+        b.style.opacity = b.disabled ? "0.4" : "1";
+        b.style.cursor = b.disabled ? "default" : "pointer";
+      });
+    }
+    function say(text, cls) {
+      v.className = "verdict" + (cls ? " " + cls : "");
+      v.innerHTML = text;
+    }
+
+    open.addEventListener("click", function () {
+      t.send("k");
+      aimed = t.S.target;
+      say("Aimed at <b>PID " + aimed.pid + "</b> — " + esc(aimed.name) +
+          ". Now let the list refresh underneath the dialog.");
+      sync();
+    });
+    shuffle.addEventListener("click", function () {
+      t.tick();
+      var top = t.visible()[0];
+      say("The list reordered: <b>PID " + top.pid + "</b> is now the top row. " +
+          "The dialog is still aimed at <b>PID " + aimed.pid + "</b>. Confirm and see which one goes.");
+      sync();
+    });
+    confirm.addEventListener("click", function () {
+      var gone = aimed;
+      t.send("Enter");
+      var survived = t.S.procs.some(function (p) { return p.pid === gone.pid; });
+      say(survived
+        ? "The signal went somewhere else. That would be the bug."
+        : "Killed <b>PID " + gone.pid + "</b> — the process you aimed at, not the one that moved into that row.",
+        survived ? "bad" : "good");
+      sync();
+    });
+    cancel.addEventListener("click", function () {
+      t.send("Escape");
+      say("Cancelled. Nothing was sent.");
+      sync();
+    });
+    reset.addEventListener("click", function () {
+      t.S.procs = seedProcs();
+      t.S.mode = "normal"; t.S.target = null; t.S.status = ""; t.S.pinned = false;
+      t.draw(); aimed = null;
+      say("Back to twelve processes.");
+      sync();
+    });
+
+    say("Open the confirmation, shuffle the list under it, then confirm. The PID is captured when the dialog opens.");
+    sync();
+  })();
+
+  /* --- renice: the range is enforced before the OS is asked --------------- */
+  (function () {
+    var el = demo("renice");
+    if (!el) return;
+    var t = Term(el, { rows: 4, footer: false, live: false });
+    var c = controls(el);
+    label(c, "New value");
+    var range = document.createElement("input");
+    range.type = "range"; range.min = "-20"; range.max = "19"; range.value = "5";
+    range.setAttribute("aria-label", "New nice value");
+    c.appendChild(range);
+    var out2 = document.createElement("span");
+    out2.className = "lbl";
+    c.appendChild(out2);
+
+    var v = verdict(c);
+    function openDialog(value) {
+      if (t.S.mode !== "renice") t.send("r");
+      t.S.niceInput = String(value);
+      t.S.dialogError = "";
+      t.draw();
+    }
+    function show(value) {
+      out2.textContent = value;
+      openDialog(value);
+      v.className = "verdict";
+      v.innerHTML = value < 0
+        ? "Below zero the process asks for <b>more</b> CPU than its neighbours. On a real machine that usually needs privileges, even on your own process."
+        : value === 0
+          ? "Zero is where everything starts."
+          : "Above zero the process yields more readily. You can always do this to your own processes.";
+    }
+    range.addEventListener("input", function () { show(parseInt(range.value, 10)); });
+    chip(c, "Enter", "apply").addEventListener("click", function () {
+      t.send("Enter");
+      v.className = "verdict good";
+      v.innerHTML = esc(t.S.status || "Applied.");
+    });
+    chip(c, "99", "out of range").addEventListener("click", function () {
+      openDialog(99);
+      t.send("Enter");
+      v.className = "verdict bad";
+      v.innerHTML = "Rejected in the dialog. The system call is never made with a value it would refuse.";
+    });
+    show(5);
+  })();
+
+  /* --- sparklines: why the scale is fixed --------------------------------- */
+  (function () {
+    var el = demo("spark");
+    if (!el) return;
+    var pre = document.createElement("pre");
+    el.textContent = "";
+    el.appendChild(pre);
+
+    var buf = [];
+    var load = 6;
+    function push(v) { buf.push(v); if (buf.length > 24) buf.shift(); }
+    for (var i = 0; i < 24; i++) push(load);
+
+    function normalised(hist, width) {
+      var max = Math.max.apply(null, hist) || 1;
+      var out = "";
+      for (var j = Math.max(0, hist.length - width); j < hist.length; j++) {
+        out += block((hist[j] / max) * 100);
+      }
+      return out;
+    }
+    function render() {
+      var w = window.innerWidth < 620 ? 12 : 24;
+      pre.innerHTML =
+        '<span class="hdr">load          </span>' + pad(load.toFixed(0), 3, true) + "%\n" +
+        '<span class="hdr">fixed 0..100  </span><span class="val">' + spark(buf, w) + "</span>\n" +
+        '<span class="hdr">self-scaled   </span><span class="warn">' + normalised(buf, w) + "</span>";
+    }
+    var c = controls(el);
+    label(c, "Load");
+    var range = document.createElement("input");
+    range.type = "range"; range.min = "0"; range.max = "100"; range.value = "6";
+    range.setAttribute("aria-label", "Machine load");
+    c.appendChild(range);
+    range.addEventListener("input", function () { load = +range.value; });
+
+    var v = verdict(c);
+    v.innerHTML = "Drag it down to a few percent. The fixed scale goes flat, which is the truth. The self-scaling one still shows a busy graph on an idle machine — which is why pmon does not use it.";
+
+    render();
+    if (!reduced) {
+      new IntersectionObserver(function (en) {
+        if (!en[0].isIntersecting) return;
+      }, {}).observe(el);
+      setInterval(function () {
+        push(clamp(load + (Math.random() - 0.5) * 6, 0, 100));
+        render();
+      }, 700);
+    }
+  })();
+
+  /* --- delta vs cumulative: the number everyone doubts --------------------- */
+  (function () {
+    var el = demo("delta");
+    if (!el) return;
+    var pre = document.createElement("pre");
+    el.appendChild(pre);
+
+    var t0 = 0, busyUntil = 6, total = 0, prev = 0, deltaHist = [], cumHist = [];
+    function reset() {
+      t0 = 0; total = 0; prev = 0; deltaHist = []; cumHist = [];
+    }
+    function step() {
+      t0 += 1;
+      var burning = t0 <= busyUntil;
+      var used = burning ? 0.85 : 0.01;      /* seconds of CPU in this second */
+      total += used;
+      var delta = (total - prev) * 100;
+      prev = total;
+      var cum = (total / t0) * 100;
+      deltaHist.push(delta); cumHist.push(cum);
+      if (deltaHist.length > 26) { deltaHist.shift(); cumHist.shift(); }
+      render(burning);
+      if (t0 > 26) reset();
+    }
+    function render(burning) {
+      var d = deltaHist[deltaHist.length - 1] || 0;
+      var c2 = cumHist[cumHist.length - 1] || 0;
+      var narrow = window.innerWidth < 620;
+      var w = narrow ? 10 : 20;
+      pre.innerHTML =
+        '<span class="hdr">' + (narrow ? "burned a core for 6s, then stopped"
+                                       : "a process that burned a core for six seconds, then stopped") + "</span>\n" +
+        '<span class="hdr">' + pad("state", narrow ? 12 : 24) + "</span>" +
+        (burning ? '<span class="warn">busy</span>' : '<span class="foot">idle</span>') + "\n" +
+        '<span class="hdr">' + pad(narrow ? "delta" : "delta (what pmon shows)", narrow ? 12 : 24) +
+        '</span><span class="val">' + pad(d.toFixed(1), 5, true) + "% " + spark(deltaHist, w) + "</span>\n" +
+        '<span class="hdr">' + pad(narrow ? "cumulative" : "cumulative average", narrow ? 12 : 24) +
+        '</span><span class="warn">' + pad(c2.toFixed(1), 5, true) + "% " + spark(cumHist, w) + "</span>";
+    }
+    var c = controls(el);
+    chip(c, "↺", "run again").addEventListener("click", function () { reset(); step(); });
+    var v = verdict(c);
+    v.innerHTML = "Once the process goes idle the delta drops to zero, which is what you want to see. The cumulative average keeps reporting a busy process long after it stopped — that is the number htop-style tools inherit from the kernel, and the reason pmon computes its own.";
+    step();
+    if (!reduced) setInterval(step, 900);
+  })();
 
   /* ================= the process field (three.js) =========================== */
 
@@ -601,7 +925,7 @@
     });
   }
   window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", function () { measure(); readScroll(); paintBar(); draw(); });
+  window.addEventListener("resize", function () { measure(); readScroll(); paintBar(); });
   window.addEventListener("load", function () { measure(); readScroll(); paintBar(); });
 
   measure(); readScroll(); paintBar();

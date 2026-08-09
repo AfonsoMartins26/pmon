@@ -469,6 +469,59 @@
   .chip small { font-size: 10.5px; color: var(--slate); margin-left: 5px; letter-spacing: 0.06em; }
   .chip:hover small { color: inherit; }
 
+  /* ---------- section demos ---------- */
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .controls .lbl {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--slate);
+    margin-right: 4px;
+  }
+  .controls input[type="text"] {
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 7px 10px;
+    min-height: 40px;
+    border: 1px solid var(--rule);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: var(--raise);
+    color: var(--ink);
+    width: 190px;
+  }
+  .controls input[type="text"]:focus { outline: none; border-color: var(--live); }
+  .controls input[type="range"] {
+    accent-color: var(--live);
+    width: 190px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .verdict {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.6;
+    margin-top: 12px;
+    padding-left: 14px;
+    border-left: 2px solid var(--rule);
+    color: var(--slate);
+    min-height: 1.6em;
+  }
+  .verdict.good { border-left-color: var(--live); color: var(--ink); }
+  .verdict.bad { border-left-color: var(--danger); color: var(--ink); }
+  .verdict b { color: var(--live); font-weight: 600; }
+  .colbtn { cursor: pointer; border-bottom: 1px dotted transparent; }
+  .colbtn:hover, .colbtn:focus-visible { color: #4FC3C3; border-bottom-color: #4FC3C3; }
+  .controls .chip[disabled] { pointer-events: none; }
+
   /* ---------- narrow screens ---------- */
 
   .narrow { display: none; }
@@ -711,7 +764,7 @@
       <p>Five columns, each on its own key. Pressing the key of the column already sorting reverses the direction; the header arrow shows which way it runs. Sorting is applied the instant you press the key rather than at the next refresh.</p>
       <p>Each column starts in the direction you actually want. CPU and memory open descending, because you are looking for the biggest. PID, name and user open ascending, because you are looking something up.</p>
     </div>
-    <div class="screen">
+    <div class="screen" data-demo="sort">
 <pre class="wide"><span class="hdr">      PID USER        CPU%      MEM% ↓ COMMAND</span>
     52956 afonsopm       8.7     <span class="val">5.1</span> /Applications/Zen.app/…/plugin-container
       485 afonsopm      11.1     <span class="val">3.7</span> /Applications/Zen.app/Contents/MacOS/zen
@@ -739,7 +792,7 @@
       <p>Press <kbd>/</kbd> and type. The list narrows on every keystroke, matching case-insensitively against the process name, the full command line and the owning user. The one-second refresh keeps running underneath, so a filtered view is still a live view.</p>
       <p>While you are typing, every key is literal. <kbd>k</kbd> types a <em>k</em> rather than raising a kill dialog, <kbd>c</kbd> does not re-sort, and <kbd>q</kbd> does not quit. <kbd>Esc</kbd> clears the filter and returns to the full list; <kbd>Enter</kbd> keeps the filter and returns to navigation.</p>
     </div>
-    <div class="screen">
+    <div class="screen" data-demo="search">
 <pre class="wide"><span class="hdr">CPU  15.1%       ▁▂▂▂  MEM  69.5%       ▅▅▅▅ (16.7 GiB / 24.0 GiB)</span>
 <span class="val">Search: zen<span class="cursor">▏</span></span>
 <span class="hdr">      PID USER        CPU% ↓    MEM% COMMAND</span>
@@ -767,7 +820,7 @@
       <p><kbd>k</kbd> asks for SIGTERM — the polite request, which a well-behaved process catches so it can flush its work and exit. <kbd>K</kbd> asks for SIGKILL — the one nothing can catch, ignore or clean up after. Reach for SIGTERM first; reach for SIGKILL when SIGTERM has already been ignored.</p>
     </div>
 
-    <div class="screen">
+    <div class="screen" data-demo="signals">
 <pre class="wide"><span class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
 <span class="warn">╭──────────────────────────────────────────────────────╮
 │ Confirm SIGTERM                                      │
@@ -833,7 +886,7 @@
       </div>
     </div>
 
-    <div class="screen">
+    <div class="screen" data-demo="renice">
 <pre class="wide"><span class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
 <span class="val">╭────────────────────────────────╮
 │ Renice PID 53703               │
@@ -871,7 +924,7 @@
       <p>The two sparklines in the header are a rolling history of machine-wide CPU and memory, drawn with eight block glyphs. They are fixed to a 0–100 scale rather than normalised against the highest value seen, so an idle machine looks idle instead of being stretched to fill the graph.</p>
       <p>History grows from the right. Before the buffer is full the line is right-aligned, so the newest sample always sits in the same place and the older ones drift left as they age.</p>
     </div>
-    <div class="screen">
+    <div class="screen" data-demo="spark">
 <pre><span class="hdr">idle machine     </span><span class="val">▁▁▁▁▁▁▁▁</span>
 <span class="hdr">under load       </span><span class="val">▃▅▆▇▇▆▅▄</span>
 <span class="hdr">saturated        </span><span class="val">▇███████</span>
@@ -906,6 +959,8 @@ internal/ui
   <span class="c">the model: table, modes, dialogs</span>
 internal/sparkline
   <span class="c">ring buffer,</span> <span style="color:var(--live)">▁▂▃▄▅▆▇█</span></pre></div>
+
+    <div class="screen" data-demo="delta"></div>
 
     <div class="pair" style="margin-top:6px">
       <div>
