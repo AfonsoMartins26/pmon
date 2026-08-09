@@ -149,9 +149,40 @@
 
   var COLS = { cpu: "CPU%", mem: "MEM%", pid: "PID", name: "COMMAND", user: "USER" };
 
+  /* How many characters actually fit. The real program asks the terminal; here
+     we measure the box, and drop columns rather than scroll sideways. */
+  var gauge = null;
+  function capacity() {
+    var box = out.parentElement;
+    if (!gauge) {
+      gauge = document.createElement("span");
+      gauge.textContent = "0123456789";
+      gauge.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+      box.appendChild(gauge);
+    }
+    var per = gauge.getBoundingClientRect().width / 10;
+    if (!per) return 96;
+    var cs = getComputedStyle(box);
+    var inner = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    return Math.max(24, Math.floor(inner / per));
+  }
+
+  function box(lines, cls, width) {
+    var w = Math.max(18, Math.min(width - 2, 54));
+    var o = ['<span class="' + cls + '">╭' + "─".repeat(w) + "╮</span>"];
+    for (var i = 0; i < lines.length; i++) {
+      o.push('<span class="' + cls + '">│ ' + pad(lines[i].slice(0, w - 2), w - 1) + "│</span>");
+    }
+    o.push('<span class="' + cls + '">╰' + "─".repeat(w) + "╯</span>");
+    return o;
+  }
+
   function draw() {
     var list = visible();
     reselect(list);
+    var cap = capacity();
+    var full = cap >= 84;      /* user column and full command paths          */
+    var wide = cap >= 52;      /* user column                                 */
 
     var sys = 0;
     for (var i = 0; i < S.procs.length; i++) sys += S.procs[i].cpu;
@@ -159,48 +190,58 @@
 
     var arrow = S.desc ? "↓" : "↑";
     function head(label) {
-      var name = COLS[S.key];
-      return label === name ? label + " " + arrow : label + "  ";
+      return label === COLS[S.key] ? label + " " + arrow : label + "  ";
     }
 
     var lines = [];
-    lines.push('<span class="hdr">CPU ' + pad(sys.toFixed(1), 5, true) + "% " +
-      '<span class="val">' + spark(S.hist, 10) + "</span>" +
-      "  MEM  69.2% " + '<span class="val">▅▅▅▅▅▄▄▅▅▅</span>' +
-      " (16.6 GiB / 24.0 GiB)</span>");
+    var head1 = "CPU " + pad(sys.toFixed(1), 5, true) + "% " +
+      '<span class="val">' + spark(S.hist, full ? 10 : 4) + "</span>" +
+      "  MEM  69.2% " + '<span class="val">' + (full ? "▅▅▅▅▅▄▄▅▅▅" : "▅▅▅▅") + "</span>";
+    if (full) head1 += " (16.6 GiB / 24.0 GiB)";
+    lines.push('<span class="hdr">' + head1 + "</span>");
 
     if (S.mode === "search") {
       lines.push('<span class="val">Search: ' + esc(S.filter) + '<span class="cursor">▏</span></span>');
     }
     if (S.mode === "kill" && S.target) {
-      lines.push('<span class="warn">╭' + "─".repeat(52) + "╮</span>");
-      lines.push('<span class="warn">│ ' + pad("Confirm " + S.signal, 51) + "│</span>");
-      lines.push('<span class="warn">│ ' + pad("PID: " + S.target.pid + "  User: " + S.target.user, 51) + "│</span>");
-      lines.push('<span class="warn">│ ' + pad(esc("Command: " + S.target.cmd).slice(0, 51), 51) + "│</span>");
-      lines.push('<span class="warn">│ ' + pad("s/y/Enter confirms • Esc/n/other key cancels", 51) + "│</span>");
-      lines.push('<span class="warn">╰' + "─".repeat(52) + "╯</span>");
+      var kl = full
+        ? ["Confirm " + S.signal, "PID: " + S.target.pid + "  User: " + S.target.user,
+           "Command: " + S.target.cmd, "s/y/Enter confirms • Esc/n/other key cancels"]
+        : ["Confirm " + S.signal, "PID: " + S.target.pid, "User: " + S.target.user,
+           "Command: " + S.target.name, "s/y/Enter confirms", "Esc/n/other key cancels"];
+      lines = lines.concat(box(kl, "warn", cap));
     }
     if (S.mode === "renice" && S.target) {
-      var w = 34;
-      lines.push('<span class="val">╭' + "─".repeat(w) + "╮</span>");
-      lines.push('<span class="val">│ ' + pad("Renice PID " + S.target.pid, w - 1) + "│</span>");
-      lines.push('<span class="val">│ ' + pad("Current value: " + S.target.nice, w - 1) + "│</span>");
-      lines.push('<span class="val">│ ' + pad("New value [-20, 19]: " + S.niceInput + "▏", w - 1) + "│</span>");
-      if (S.dialogError) {
-        lines.push('<span class="warn">│ ' + pad(S.dialogError, w - 1) + "│</span>");
-      }
-      lines.push('<span class="val">│ ' + pad("Enter applies • Esc cancels", w - 1) + "│</span>");
-      lines.push('<span class="val">╰' + "─".repeat(w) + "╯</span>");
+      var rl = ["Renice PID " + S.target.pid, "Current value: " + S.target.nice,
+                "New value [-20, 19]: " + S.niceInput + "▏"];
+      if (S.dialogError) rl.push(S.dialogError);
+      rl.push(full ? "Enter applies • Esc cancels" : "Enter applies");
+      if (!full) rl.push("Esc cancels");
+      lines = lines.concat(box(rl, "val", cap));
     }
 
-    lines.push('<span class="hdr">' + pad(head("PID"), 9, true) + " " + pad(head("USER"), 11) +
-      pad(head("CPU%"), 7, true) + pad(head("MEM%"), 8, true) + " " + head("COMMAND") + "</span>");
+    var header = full
+      ? pad(head("PID"), 9, true) + " " + pad(head("USER"), 11) + pad(head("CPU%"), 7, true) +
+        pad(head("MEM%"), 8, true) + " " + head("COMMAND")
+      : wide
+        ? pad(head("PID"), 7, true) + " " + pad(head("USER"), 10) + pad(head("CPU%"), 7, true) +
+          pad(head("MEM%"), 7, true) + " " + head("COMMAND")
+        : pad(head("PID"), 7, true) + pad(head("CPU%"), 7, true) + pad(head("MEM%"), 7, true) +
+          " " + head("COMMAND");
+    lines.push('<span class="hdr">' + header + "</span>");
 
     var show = Math.min(7, list.length);
     for (var r = 0; r < show; r++) {
       var p = list[r];
-      var row = pad(p.pid, 8, true) + " " + pad(p.user, 11) + pad(p.cpu.toFixed(1), 6, true) +
-        pad(p.mem.toFixed(1), 8, true) + " " + p.cmd;
+      var row = full
+        ? pad(p.pid, 8, true) + " " + pad(p.user, 11) + pad(p.cpu.toFixed(1), 6, true) +
+          pad(p.mem.toFixed(1), 8, true) + " " + p.cmd
+        : wide
+          ? pad(p.pid, 6, true) + " " + pad(p.user, 10) + pad(p.cpu.toFixed(1), 6, true) +
+            pad(p.mem.toFixed(1), 7, true) + " " + p.name
+          : pad(p.pid, 6, true) + pad(p.cpu.toFixed(1), 7, true) +
+            pad(p.mem.toFixed(1), 7, true) + " " + p.name;
+      row = row.slice(0, cap - 1);
       if (r === S.cursor) lines.push('<span class="sel">&gt;' + esc(row) + "</span>");
       else lines.push(" " + esc(row));
     }
@@ -209,10 +250,18 @@
     }
 
     var status = list.length + " processes";
-    if (S.filter) status = list.length + " of " + S.procs.length + ' processes • filter: "' + S.filter + '"';
+    if (S.filter) {
+      status = full
+        ? list.length + " of " + S.procs.length + ' processes • filter: "' + S.filter + '"'
+        : list.length + " of " + S.procs.length + ' • "' + S.filter + '"';
+    }
     if (S.status) status = S.status;
-    lines.push('<span class="foot">' + esc(status) + "</span>");
-    lines.push('<span class="foot">↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit</span>');
+    lines.push('<span class="foot">' + esc(status.slice(0, cap - 1)) + "</span>");
+
+    var keyline = full
+      ? "↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit"
+      : "↑↓/j move • k/K signal • r renice • c/m/p/n/u sort • / search • q quit";
+    lines.push('<span class="foot wrapline">' + keyline + "</span>");
 
     out.innerHTML = lines.join("\n");
   }
@@ -353,12 +402,16 @@
   function startField() {
     if (typeof THREE === "undefined" || !field) return;
 
-    var COLSN = 30, ROWS = 12, N = COLSN * ROWS;
+    /* A phone gets a smaller field and a cheaper buffer: same picture, less work. */
+    var small = window.innerWidth < 620;
+    var COLSN = small ? 16 : 30, ROWS = small ? 8 : 12, N = COLSN * ROWS;
     var renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas: field, antialias: true, alpha: true });
+      renderer = new THREE.WebGLRenderer({
+        canvas: field, antialias: !small, alpha: true, powerPreference: "low-power"
+      });
     } catch (err) { return; }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.2 : 1.6));
 
     var scene = new THREE.Scene();
     var camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
@@ -387,7 +440,7 @@
     var byCpu = items.slice().sort(function (a, b) { return b.cpu - a.cpu; });
     var byMem = items.slice().sort(function (a, b) { return b.mem - a.mem; });
 
-    var SX = 1.5, SZ = 1.5;
+    var SX = small ? 2.4 : 1.5, SZ = small ? 2.4 : 1.5;
     function cell(rank, obj) {
       var col = rank % COLSN, row = Math.floor(rank / COLSN);
       obj.tx = (col - (COLSN - 1) / 2) * SX;
@@ -500,7 +553,7 @@
     var ray = new THREE.Raycaster();
     var lastPick = 0;
     function pick(now) {
-      if (!pointer.active || now - lastPick < 90) return;
+      if (small || !pointer.active || now - lastPick < 90) return;
       lastPick = now;
       ray.setFromCamera({ x: pointer.x, y: pointer.y }, camera);
       var hit = ray.intersectObject(mesh, false)[0];
@@ -548,7 +601,7 @@
     });
   }
   window.addEventListener("scroll", onScroll, { passive: true });
-  window.addEventListener("resize", function () { measure(); readScroll(); paintBar(); });
+  window.addEventListener("resize", function () { measure(); readScroll(); paintBar(); draw(); });
   window.addEventListener("load", function () { measure(); readScroll(); paintBar(); });
 
   measure(); readScroll(); paintBar();

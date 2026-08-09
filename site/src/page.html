@@ -170,7 +170,7 @@
     gap: var(--gap);
     align-items: start;
   }
-  .band { padding: 84px 0; border-top: 1px solid var(--rule); }
+  .band { padding-block: 84px; border-top: 1px solid var(--rule); }
   .band:first-of-type { border-top: 0; }
 
   .col-label {
@@ -194,7 +194,7 @@
   @media (max-width: 860px) {
     .row { grid-template-columns: minmax(0, 1fr); gap: 18px; }
     .col-label { position: static; }
-    .band { padding: 60px 0; }
+    .band { padding-block: 60px; }
     .hero { padding-top: 74px; padding-bottom: 54px; }
     .hero h1 { letter-spacing: -0.035em; }
   }
@@ -258,6 +258,7 @@
     font-variant-numeric: tabular-nums;
   }
   .screen pre { margin: 0; font: inherit; }
+  .screen .wrapline { display: inline-block; white-space: pre-wrap; }
   .screen .hdr { color: #8FA0AE; }
   .screen .sel { background: var(--screen-ink); color: var(--screen); display: inline-block; }
   .screen .val { color: #4FC3C3; }
@@ -422,7 +423,7 @@
 
   /* ---------- footer ---------- */
 
-  footer.band { padding: 60px 0 90px; }
+  footer.band { padding-block: 60px 90px; }
   .endnote { font-family: var(--mono); font-size: 12.5px; color: var(--slate); line-height: 1.7; }
 
   /* ---------- the playable terminal ---------- */
@@ -468,6 +469,33 @@
   .chip small { font-size: 10.5px; color: var(--slate); margin-left: 5px; letter-spacing: 0.06em; }
   .chip:hover small { color: inherit; }
 
+  /* ---------- narrow screens ---------- */
+
+  .narrow { display: none; }
+
+  @media (max-width: 720px) {
+    .wide { display: none; }
+    .narrow { display: block; }
+    .screen { font-size: 11px; padding: 14px; line-height: 1.6; }
+    .code { font-size: 11.5px; padding: 12px 14px; }
+    .ex-part { font-size: 10.5px; }
+    .chip { padding: 10px 12px; min-height: 44px; display: inline-flex; align-items: center; }
+    .chips { gap: 8px; }
+    .endnote a { display: inline-block; padding: 8px 0; }
+    th, td { padding: 12px 12px 12px 0; }
+    td.k { padding-right: 14px; }
+    .lede { font-size: 19px; }
+    body { font-size: 17px; }
+  }
+
+  @media (max-width: 430px) {
+    :root { --edge: 18px; }
+    .screen { font-size: 10.2px; padding: 12px; }
+    .ex-part { font-size: 9.6px; }
+    .instrument .readout.mem { display: none; }
+    .spark { min-width: 6ch; }
+  }
+
   /* ---------- scroll reveal ---------- */
 
   .reveal { opacity: 0; transform: translateY(14px); transition: opacity 620ms ease, transform 620ms cubic-bezier(.2,.7,.3,1); }
@@ -488,7 +516,7 @@
   <div class="instrument-inner">
     <span class="mark">pmon</span>
     <span class="readout">CPU <b id="barCpu">0.0%</b> <span class="spark" id="barCpuSpark">&nbsp;</span></span>
-    <span class="readout">MEM <b id="barMem">0.0%</b> <span class="spark" id="barMemSpark">&nbsp;</span></span>
+    <span class="readout mem">MEM <b id="barMem">0.0%</b> <span class="spark" id="barMemSpark">&nbsp;</span></span>
     <span class="where" id="barWhere">top</span>
   </div>
 </div>
@@ -617,9 +645,12 @@
           <span class="pname">Process rows</span>
           <span class="pdesc">Redrawn every second. <code style="font-family:var(--mono)">&gt;</code> marks your selection; commands truncate to fit.</span>
         </div>
-        <div class="ex-part"><pre><span class="sel">&gt; 64866 afonsopm   22.4    3.7 plugin-container</span>
+        <div class="ex-part"><pre class="wide"><span class="sel">&gt; 64866 afonsopm   22.4    3.7 plugin-container</span>
     505 afonsopm   21.2    0.7 iTerm2
-  53703 afonsopm    9.5    2.5 python</pre></div>
+  53703 afonsopm    9.5    2.5 python</pre>
+<pre class="narrow"><span class="sel">&gt; 64866   22.4   3.7 plugin-container</span>
+    505   21.2   0.7 iTerm2
+  53703    9.5   2.5 python</pre></div>
       </div>
 
       <div class="ex-row">
@@ -681,11 +712,17 @@
       <p>Each column starts in the direction you actually want. CPU and memory open descending, because you are looking for the biggest. PID, name and user open ascending, because you are looking something up.</p>
     </div>
     <div class="screen">
-<pre><span class="hdr">      PID USER        CPU%      MEM% ↓ COMMAND</span>
+<pre class="wide"><span class="hdr">      PID USER        CPU%      MEM% ↓ COMMAND</span>
     52956 afonsopm       8.7     <span class="val">5.1</span> /Applications/Zen.app/…/plugin-container
       485 afonsopm      11.1     <span class="val">3.7</span> /Applications/Zen.app/Contents/MacOS/zen
     54947 afonsopm      16.7     <span class="val">3.6</span> /Applications/Zen.app/…/plugin-container
     53703 afonsopm      13.8     <span class="val">2.5</span> python
+<span class="foot">393 processes</span></pre>
+<pre class="narrow"><span class="hdr">   PID  CPU%   MEM% ↓ COMMAND</span>
+ 52956   8.7    <span class="val">5.1</span> plugin-container
+   485  11.1    <span class="val">3.7</span> zen
+ 54947  16.7    <span class="val">3.6</span> plugin-container
+ 53703  13.8    <span class="val">2.5</span> python
 <span class="foot">393 processes</span></pre>
     </div>
     <div class="note">
@@ -703,13 +740,20 @@
       <p>While you are typing, every key is literal. <kbd>k</kbd> types a <em>k</em> rather than raising a kill dialog, <kbd>c</kbd> does not re-sort, and <kbd>q</kbd> does not quit. <kbd>Esc</kbd> clears the filter and returns to the full list; <kbd>Enter</kbd> keeps the filter and returns to navigation.</p>
     </div>
     <div class="screen">
-<pre><span class="hdr">CPU  15.1%       ▁▂▂▂  MEM  69.5%       ▅▅▅▅ (16.7 GiB / 24.0 GiB)</span>
+<pre class="wide"><span class="hdr">CPU  15.1%       ▁▂▂▂  MEM  69.5%       ▅▅▅▅ (16.7 GiB / 24.0 GiB)</span>
 <span class="val">Search: zen<span class="cursor">▏</span></span>
 <span class="hdr">      PID USER        CPU% ↓    MEM% COMMAND</span>
 &gt;     485 afonsopm      14.8     3.6 /Applications/Zen.app/Contents/MacOS/zen
       573 afonsopm      20.9     1.4 /Applications/Zen.app/…/Zen GPU Helper
     54947 afonsopm      16.7     3.6 /Applications/Zen.app/…/plugin-container
 <span class="foot">7 of 393 processes • filter: "zen"</span></pre>
+<pre class="narrow"><span class="hdr">CPU  15.1% ▁▂▂▂  MEM  69.5% ▅▅▅▅</span>
+<span class="val">Search: zen<span class="cursor">▏</span></span>
+<span class="hdr">   PID  CPU% ↓  MEM% COMMAND</span>
+&gt;   485  14.8    3.6 zen
+    573  20.9    1.4 Zen GPU Helper
+ 54947  16.7    3.6 plugin-container
+<span class="foot">7 of 393 • filter: "zen"</span></pre>
     </div>
     <p class="muted"><small>When nothing matches, the table says so rather than showing an empty frame: <em>No processes match the filter.</em></small></p>
   </div>
@@ -724,7 +768,7 @@
     </div>
 
     <div class="screen">
-<pre><span class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
+<pre class="wide"><span class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
 <span class="warn">╭──────────────────────────────────────────────────────╮
 │ Confirm SIGTERM                                      │
 │ PID: 64866  User: afonsopm                           │
@@ -734,6 +778,19 @@
 <span class="hdr">      PID USER        CPU% ↓    MEM% COMMAND</span>
 &gt;   64866 afonsopm      22.4     3.7 /Applications/Zen.app/…/plugin-container
       505 afonsopm      21.2     0.7 /Applications/iTerm.app/Contents/MacOS/iTerm2
+<span class="foot">393 processes</span></pre>
+<pre class="narrow"><span class="hdr">CPU  16.5% ▁▁▁▂  MEM  69.2% ▅▅▅▅</span>
+<span class="warn">╭──────────────────────────────╮
+│ Confirm SIGTERM              │
+│ PID: 64866                   │
+│ User: afonsopm               │
+│ Command: plugin-container    │
+│ s/y/Enter confirms           │
+│ Esc/n/other key cancels      │
+╰──────────────────────────────╯</span>
+<span class="hdr">   PID  CPU% ↓  MEM% COMMAND</span>
+&gt; 64866  22.4    3.7 plugin-container
+    505  21.2    0.7 iTerm2
 <span class="foot">393 processes</span></pre>
     </div>
 
@@ -777,15 +834,26 @@
     </div>
 
     <div class="screen">
-<pre><span class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
-<span class="val">╭──────────────────────────╮
-│ Renice PID 53703         │
-│ Current value: 0         │
-│ New value [-20, 19]: 5<span class="cursor">▏</span> │
-│ Enter applies • Esc cancels │
-╰──────────────────────────╯</span>
+<pre class="wide"><span class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
+<span class="val">╭────────────────────────────────╮
+│ Renice PID 53703               │
+│ Current value: 0               │
+│ New value [-20, 19]: 5<span class="cursor">▏</span>        │
+│ Enter applies • Esc cancels    │
+╰────────────────────────────────╯</span>
 <span class="hdr">      PID USER        CPU% ↓    MEM% COMMAND</span>
 &gt;   53703 afonsopm       9.5     2.5 python
+<span class="foot">393 processes</span></pre>
+<pre class="narrow"><span class="hdr">CPU  16.5% ▁▁▁▂  MEM  69.2% ▅▅▅▅</span>
+<span class="val">╭────────────────────────────╮
+│ Renice PID 53703           │
+│ Current value: 0           │
+│ New value [-20, 19]: 5<span class="cursor">▏</span>    │
+│ Enter applies              │
+│ Esc cancels                │
+╰────────────────────────────╯</span>
+<span class="hdr">   PID  CPU% ↓  MEM% COMMAND</span>
+&gt; 53703   9.5    2.5 python
 <span class="foot">393 processes</span></pre>
     </div>
 
@@ -820,12 +888,24 @@
       <h2>How it works</h2>
       <p>Six packages, each with one job. Collection, actions and presentation never touch each other's state.</p>
     </div>
-    <div class="code"><pre>cmd/pmon            <span class="c">starts the Bubble Tea program</span>
+    <div class="code"><pre class="wide">cmd/pmon            <span class="c">starts the Bubble Tea program</span>
 internal/proc       <span class="c">collects OS state via gopsutil; %CPU by delta</span>
 internal/actions    <span class="c">signals and priorities via syscalls, behind an interface</span>
 internal/view       <span class="c">sorting and filtering — pure functions, no I/O</span>
 internal/ui         <span class="c">the Bubble Tea model: table, modes, dialogs</span>
-internal/sparkline  <span class="c">ring buffer and rendering with</span> <span style="color:var(--live)">▁▂▃▄▅▆▇█</span></pre></div>
+internal/sparkline  <span class="c">ring buffer and rendering with</span> <span style="color:var(--live)">▁▂▃▄▅▆▇█</span></pre>
+<pre class="narrow">cmd/pmon
+  <span class="c">starts the Bubble Tea program</span>
+internal/proc
+  <span class="c">collects OS state; %CPU by delta</span>
+internal/actions
+  <span class="c">signals and priorities via syscalls</span>
+internal/view
+  <span class="c">sorting and filtering, pure</span>
+internal/ui
+  <span class="c">the model: table, modes, dialogs</span>
+internal/sparkline
+  <span class="c">ring buffer,</span> <span style="color:var(--live)">▁▂▃▄▅▆▇█</span></pre></div>
 
     <div class="pair" style="margin-top:6px">
       <div>
