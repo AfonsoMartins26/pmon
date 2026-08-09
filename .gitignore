@@ -1,3 +1,4 @@
 /pmon
 *.gif
 .DS_Store
+.playwright-mcp/

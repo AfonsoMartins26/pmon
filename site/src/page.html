@@ -1,0 +1,859 @@
+<title>pmon — a process monitor that does something</title>
+
+<style>
+  :root {
+    --paper:  #E9EBEE;
+    --raise:  #F3F5F7;
+    --ink:    #12151A;
+    --slate:  #4A5058;
+    --rule:   #CDD1D7;
+    --screen: #0C0F14;
+    --screen-ink: #C9CFD6;
+    --live:   #0A6E6E;
+    --danger: #A32B1E;
+
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+
+    --gutter: 148px;
+    --gap: 44px;
+    --edge: 32px;
+    --maxw: 1120px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:  #0F1216;
+      --raise:  #161A20;
+      --ink:    #DFE3E8;
+      --slate:  #A0A8B2;
+      --rule:   #262B33;
+      --screen: #05070A;
+      --screen-ink: #C9CFD6;
+      --live:   #3FB5B5;
+      --danger: #E2705F;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper:  #0F1216;
+    --raise:  #161A20;
+    --ink:    #DFE3E8;
+    --slate:  #A0A8B2;
+    --rule:   #262B33;
+    --screen: #05070A;
+    --screen-ink: #C9CFD6;
+    --live:   #3FB5B5;
+    --danger: #E2705F;
+  }
+  :root[data-theme="light"] {
+    --paper:  #E9EBEE;
+    --raise:  #F3F5F7;
+    --ink:    #12151A;
+    --slate:  #4A5058;
+    --rule:   #CDD1D7;
+    --screen: #0C0F14;
+    --screen-ink: #C9CFD6;
+    --live:   #0A6E6E;
+    --danger: #A32B1E;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 18px;
+    line-height: 1.72;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------- the process field : WebGL behind everything ---------- */
+
+  #field {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    display: block;
+    pointer-events: none;
+  }
+  .field-readout {
+    position: fixed;
+    z-index: 2;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--paper) 92%, transparent);
+    border: 1px solid var(--rule);
+    border-left: 2px solid var(--live);
+    padding: 5px 9px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 160ms ease;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .field-readout.on { opacity: 1; }
+
+  /* A scrim keeps the field behind the reading, not inside it. */
+  #scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background:
+      radial-gradient(120% 65% at 50% 42%, var(--paper) 0%, color-mix(in srgb, var(--paper) 82%, transparent) 45%, transparent 100%),
+      linear-gradient(to bottom, var(--paper) 0%, transparent 22%, transparent 78%, var(--paper) 100%);
+  }
+  .page { position: relative; z-index: 1; }
+  .band > * { position: relative; }
+  .band { background: color-mix(in srgb, var(--paper) 95%, transparent); }
+  .hero { background: none; }
+
+  /* ---------- instrument bar : the signature ---------- */
+
+  .instrument {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 50;
+    background: color-mix(in srgb, var(--paper) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--rule);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+  .instrument-inner {
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: 9px var(--edge);
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .readout { color: var(--slate); display: flex; align-items: baseline; gap: 7px; }
+  .readout b { font-weight: 600; color: var(--ink); font-size: 11.5px; }
+  .spark {
+    color: var(--live);
+    letter-spacing: -0.04em;
+    font-size: 13px;
+    display: inline-block;
+    min-width: 8ch;
+    white-space: pre;
+  }
+  .instrument .mark {
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink);
+    margin-right: auto;
+  }
+  .instrument .where { color: var(--slate); text-transform: uppercase; letter-spacing: 0.14em; }
+  @media (max-width: 720px) {
+    .instrument .where { display: none; }
+    .instrument-inner { gap: 14px; padding: 8px 18px; }
+  }
+
+  /* ---------- layout grammar : the process table ---------- */
+
+  .row {
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: 0 var(--edge);
+    display: grid;
+    grid-template-columns: var(--gutter) minmax(0, 1fr);
+    gap: var(--gap);
+    align-items: start;
+  }
+  .band { padding: 84px 0; border-top: 1px solid var(--rule); }
+  .band:first-of-type { border-top: 0; }
+
+  .col-label {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    color: var(--slate);
+    font-weight: 600;
+    position: sticky;
+    top: 60px;
+    display: block;
+  }
+  .col-label .idx {
+    display: block;
+    color: var(--live);
+    margin-bottom: 4px;
+    letter-spacing: 0.08em;
+  }
+
+  @media (max-width: 860px) {
+    .row { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    .col-label { position: static; }
+    .band { padding: 60px 0; }
+    .hero { padding-top: 74px; padding-bottom: 54px; }
+    .hero h1 { letter-spacing: -0.035em; }
+  }
+
+  /* ---------- type scale ---------- */
+
+  h1, h2, h3 { font-family: var(--mono); font-weight: 600; text-wrap: balance; margin: 0; }
+
+  h1 {
+    font-size: clamp(34px, 6.4vw, 66px);
+    line-height: 1.02;
+    letter-spacing: -0.045em;
+  }
+  h2 {
+    font-size: clamp(24px, 3.2vw, 34px);
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    margin-bottom: 20px;
+  }
+  h3 {
+    font-size: 15px;
+    letter-spacing: -0.005em;
+    margin-bottom: 8px;
+  }
+
+  p { margin: 0 0 20px; max-width: 62ch; }
+  p:last-child { margin-bottom: 0; }
+  .lede { font-size: 21px; line-height: 1.6; color: var(--ink); }
+  .muted { color: var(--slate); }
+  small { font-size: 15px; line-height: 1.65; }
+
+  a { color: inherit; text-decoration-color: var(--live); text-underline-offset: 3px; }
+  a:hover { color: var(--live); }
+  :focus-visible { outline: 2px solid var(--live); outline-offset: 3px; border-radius: 2px; }
+
+  kbd {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--raise);
+    border: 1px solid var(--rule);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 1px 6px;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  /* ---------- terminal blocks ---------- */
+
+  .screen {
+    background: var(--screen);
+    color: var(--screen-ink);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    padding: 18px 20px;
+    overflow-x: auto;
+    border-radius: 3px;
+    border: 1px solid color-mix(in srgb, var(--screen) 70%, var(--rule));
+    font-variant-numeric: tabular-nums;
+  }
+  .screen pre { margin: 0; font: inherit; }
+  .screen .hdr { color: #8FA0AE; }
+  .screen .sel { background: var(--screen-ink); color: var(--screen); display: inline-block; }
+  .screen .val { color: #4FC3C3; }
+  .screen .foot { color: #6E7C89; }
+  .screen .cursor { background: #4FC3C3; color: var(--screen); }
+  .screen .warn { color: #E2705F; }
+
+  /* ---------- hero ---------- */
+
+  .hero { padding-top: 132px; padding-bottom: 76px; }
+  .hero .kicker {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    color: var(--live);
+    margin-bottom: 22px;
+    font-weight: 600;
+  }
+  .hero h1 em {
+    font-style: normal;
+    color: var(--danger);
+  }
+  .hero .lede { margin-top: 26px; }
+  .hero-screen { margin-top: 40px; }
+  .hero-meta {
+    margin-top: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 26px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--slate);
+  }
+
+  /* ---------- generic pieces ---------- */
+
+  .stack { display: flex; flex-direction: column; gap: 34px; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 30px 40px; }
+
+  .code {
+    background: var(--raise);
+    border: 1px solid var(--rule);
+    border-left: 2px solid var(--live);
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 12px 16px;
+    overflow-x: auto;
+    border-radius: 0 3px 3px 0;
+  }
+  .code pre { margin: 0; font: inherit; }
+  .code .c { color: var(--slate); }
+
+  table { border-collapse: collapse; width: 100%; font-size: 15.5px; }
+  th, td { text-align: left; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+  th {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    color: var(--slate);
+    font-weight: 600;
+    padding-bottom: 8px;
+  }
+  td.k { width: 1%; white-space: nowrap; padding-right: 22px; }
+  .tablewrap { overflow-x: auto; }
+
+  .note {
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--slate);
+    border-left: 2px solid var(--rule);
+    padding-left: 16px;
+    max-width: 62ch;
+  }
+  .note.hot { border-left-color: var(--danger); color: var(--ink); }
+  .note strong { color: var(--danger); font-weight: 600; }
+
+  /* ---------- anatomy : the screen taken apart, band by band ---------- */
+
+  .explode { display: flex; flex-direction: column; gap: 12px; }
+  .ex-row {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 30px;
+    align-items: start;
+  }
+  .ex-label { padding: 2px 0; }
+  .pname {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    font-weight: 600;
+    display: block;
+    margin-bottom: 4px;
+    color: var(--ink);
+  }
+  .pdesc { font-size: 15px; color: var(--slate); line-height: 1.6; display: block; }
+
+  .ex-part {
+    background: var(--screen);
+    color: var(--screen-ink);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+    padding: 10px 16px;
+    border-left: 2px solid transparent;
+    transition: border-color 160ms ease;
+  }
+  .ex-part pre { margin: 0; font: inherit; white-space: pre; }
+  .ex-part.wrap pre { white-space: pre-wrap; }
+  .ex-row:hover .ex-part,
+  .ex-row:focus-within .ex-part { border-left-color: var(--live); }
+  .ex-row:hover .pname,
+  .ex-row:focus-within .pname { color: var(--live); }
+  .ex-part .hdr { color: #8FA0AE; }
+  .ex-part .val { color: #4FC3C3; }
+  .ex-part .foot { color: #6E7C89; }
+  .ex-part .sel { background: var(--screen-ink); color: var(--screen); }
+
+  @media (max-width: 900px) {
+    .ex-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .explode { gap: 26px; }
+    .ex-part { font-size: 11px; padding: 9px 12px; }
+  }
+
+  /* ---------- nice scale ---------- */
+
+  .scale { margin-top: 26px; }
+  .scale-track {
+    position: relative;
+    height: 3px;
+    background: linear-gradient(90deg, var(--danger), var(--rule) 52%, var(--live));
+    margin: 30px 16px 8px;
+  }
+  .scale-tick { position: absolute; top: -7px; width: 1px; height: 13px; background: var(--ink); }
+  .scale-tick span {
+    position: absolute;
+    top: 17px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--slate);
+    white-space: nowrap;
+  }
+  .scale-ends {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--slate);
+    margin-top: 30px;
+  }
+
+  /* ---------- footer ---------- */
+
+  footer.band { padding: 60px 0 90px; }
+  .endnote { font-family: var(--mono); font-size: 12.5px; color: var(--slate); line-height: 1.7; }
+
+  /* ---------- the playable terminal ---------- */
+
+  .play {
+    position: relative;
+    border-radius: 3px;
+    outline: none;
+  }
+  .play .screen { cursor: text; }
+  .play:focus-visible .screen,
+  .play.live .screen { border-color: var(--live); }
+  .play-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin-top: 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--slate);
+  }
+  .play-hint .on { color: var(--live); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chip {
+    all: unset;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border: 1px solid var(--rule);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: var(--raise);
+    color: var(--ink);
+    cursor: pointer;
+    line-height: 1.4;
+  }
+  .chip:hover { border-color: var(--live); color: var(--live); }
+  .chip.hot:hover { border-color: var(--danger); color: var(--danger); }
+  .chip small { font-size: 10.5px; color: var(--slate); margin-left: 5px; letter-spacing: 0.06em; }
+  .chip:hover small { color: inherit; }
+
+  /* ---------- scroll reveal ---------- */
+
+  .reveal { opacity: 0; transform: translateY(14px); transition: opacity 620ms ease, transform 620ms cubic-bezier(.2,.7,.3,1); }
+  .reveal.in { opacity: 1; transform: none; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity: 1; transform: none; transition: none; }
+    * { animation: none !important; }
+  }
+</style>
+
+<canvas id="field" aria-hidden="true"></canvas>
+<div id="scrim" aria-hidden="true"></div>
+<div class="field-readout" id="fieldReadout"></div>
+
+<div class="page">
+<div class="instrument">
+  <div class="instrument-inner">
+    <span class="mark">pmon</span>
+    <span class="readout">CPU <b id="barCpu">0.0%</b> <span class="spark" id="barCpuSpark">&nbsp;</span></span>
+    <span class="readout">MEM <b id="barMem">0.0%</b> <span class="spark" id="barMemSpark">&nbsp;</span></span>
+    <span class="where" id="barWhere">top</span>
+  </div>
+</div>
+
+<header class="row band hero">
+  <div><span class="col-label"><span class="idx">PID 1</span>Start</span></div>
+  <div>
+    <p class="kicker">Process monitor · Go · macOS &amp; Linux</p>
+    <h1>htop shows you the<br>runaway process.<br><em>pmon ends it.</em></h1>
+    <p class="lede">A terminal process monitor that lets you act. Watch every process live, then send it a signal or change its priority without leaving the table. One binary, no daemon, no config file.</p>
+
+    <div class="play hero-screen" id="play" tabindex="0" role="application"
+         aria-label="Playable pmon. Use the documented keys to sort, search, kill and renice simulated processes.">
+      <div class="screen" id="heroScreen">
+        <pre id="heroOut"></pre>
+      </div>
+    </div>
+    <p class="play-hint" id="playHint"><span>Click the table, then use the real keys</span></p>
+    <div class="chips" id="chips">
+      <button type="button" class="chip" data-key="c">c<small>cpu</small></button>
+      <button type="button" class="chip" data-key="m">m<small>mem</small></button>
+      <button type="button" class="chip" data-key="p">p<small>pid</small></button>
+      <button type="button" class="chip" data-key="n">n<small>name</small></button>
+      <button type="button" class="chip" data-key="u">u<small>user</small></button>
+      <button type="button" class="chip" data-key="/">/<small>search</small></button>
+      <button type="button" class="chip" data-key="ArrowDown">↓<small>down</small></button>
+      <button type="button" class="chip" data-key="ArrowUp">↑<small>up</small></button>
+      <button type="button" class="chip hot" data-key="k">k<small>sigterm</small></button>
+      <button type="button" class="chip hot" data-key="K">K<small>sigkill</small></button>
+      <button type="button" class="chip" data-key="r">r<small>renice</small></button>
+    </div>
+    <div class="hero-meta">
+      <span>1 s refresh</span>
+      <span>~35 ms per scan</span>
+      <span>400+ processes</span>
+      <span>Go 1.22+</span>
+    </div>
+  </div>
+</header>
+
+<section class="row band">
+  <div><span class="col-label"><span class="idx">PID 2</span>Why</span></div>
+  <div class="stack">
+    <div>
+      <h2>Reading the table is half the job</h2>
+      <p>Every process monitor tells you which process is eating the machine. Then you memorise the PID, quit, and type <code style="font-family:var(--mono);font-size:14px">kill -9 64866</code> into the shell you just got back. pmon closes that loop: the row you are looking at is the row you act on.</p>
+    </div>
+    <div class="pair">
+      <div>
+        <h3>The percentages are real</h3>
+        <p class="muted"><small>CPU is measured as the delta between consecutive snapshots, not the cumulative average since a process started. A process that burned a core for an hour and then went idle reads as idle, because it is.</small></p>
+      </div>
+      <div>
+        <h3>Nothing fires by accident</h3>
+        <p class="muted"><small>Every destructive action goes through a confirmation dialog, and the target PID is captured the moment that dialog opens — so a refresh reordering the list underneath cannot redirect your signal.</small></p>
+      </div>
+      <div>
+        <h3>The list holds still</h3>
+        <p class="muted"><small>Rows reorder every second. Once you pick a process the selection follows that PID, not the row position, so the thing under your cursor stays the thing under your cursor.</small></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="row band" id="install">
+  <div><span class="col-label"><span class="idx">PID 3</span>Setup</span></div>
+  <div class="stack">
+    <div>
+      <h2>Setup</h2>
+      <p>pmon needs Go 1.22 or newer and nothing else. There is no install script, no package to register, and no configuration to write.</p>
+    </div>
+
+    <div>
+      <h3>Run it from the source tree</h3>
+      <div class="code"><pre>go run ./cmd/pmon</pre></div>
+    </div>
+
+    <div>
+      <h3>Or build a binary and keep it</h3>
+      <div class="code"><pre>go build -o pmon ./cmd/pmon
+./pmon</pre></div>
+      <p class="muted" style="margin-top:14px"><small>Move the binary anywhere on your <code style="font-family:var(--mono)">PATH</code> to run it as <code style="font-family:var(--mono)">pmon</code> from any directory.</small></p>
+    </div>
+
+    <div>
+      <h3>Run the tests</h3>
+      <div class="code"><pre>go test ./...</pre></div>
+      <p class="muted" style="margin-top:14px"><small>No test sends a real signal or changes the priority of a real process. The syscalls sit behind an interface and the tests run against a fake, so the suite is safe on your own machine.</small></p>
+    </div>
+
+    <div class="note">
+      <strong style="color:var(--live)">Permissions.</strong> Watching processes needs no privileges at all. Acting on a process owned by another user usually does — as does lowering a nice value below its current one. pmon tells you when the system refuses, and says which case it was.
+    </div>
+
+    <div class="note">
+      <strong style="color:var(--live)">Platforms.</strong> macOS and Linux. macOS has no <code style="font-family:var(--mono)">/proc</code>, so process state comes through gopsutil, with PPID, user, nice and status pulled in a single batched <code style="font-family:var(--mono)">ps</code> call rather than one subprocess per PID.
+    </div>
+  </div>
+</section>
+
+<section class="row band">
+  <div><span class="col-label"><span class="idx">PID 4</span>Screen</span></div>
+  <div>
+    <h2>Anatomy of the screen</h2>
+    <p style="margin-bottom:34px">Five bands, stacked in this order, every one of them fixed in place. Here they are pulled apart.</p>
+
+    <div class="explode">
+      <div class="ex-row">
+        <div class="ex-label">
+          <span class="pname">System header</span>
+          <span class="pdesc">Machine-wide load, with sparklines of the recent history.</span>
+        </div>
+        <div class="ex-part"><pre><span class="hdr">CPU  16.5% </span><span class="val">▁▁▂▃▄▄▅▅</span><span class="hdr">   MEM  69.2% </span><span class="val">▅▅▅▅▅▄▄▅</span></pre></div>
+      </div>
+
+      <div class="ex-row">
+        <div class="ex-label">
+          <span class="pname">Column bar</span>
+          <span class="pdesc">The arrow marks the sorting column and its direction.</span>
+        </div>
+        <div class="ex-part"><pre><span class="hdr">    PID USER       CPU% ↓   MEM% COMMAND</span></pre></div>
+      </div>
+
+      <div class="ex-row">
+        <div class="ex-label">
+          <span class="pname">Process rows</span>
+          <span class="pdesc">Redrawn every second. <code style="font-family:var(--mono)">&gt;</code> marks your selection; commands truncate to fit.</span>
+        </div>
+        <div class="ex-part"><pre><span class="sel">&gt; 64866 afonsopm   22.4    3.7 plugin-container</span>
+    505 afonsopm   21.2    0.7 iTerm2
+  53703 afonsopm    9.5    2.5 python</pre></div>
+      </div>
+
+      <div class="ex-row">
+        <div class="ex-label">
+          <span class="pname">Status line</span>
+          <span class="pdesc">Process count, active filter, last action's result.</span>
+        </div>
+        <div class="ex-part"><pre>393 processes</pre></div>
+      </div>
+
+      <div class="ex-row">
+        <div class="ex-label">
+          <span class="pname">Key line</span>
+          <span class="pdesc">Every binding for the current mode, always on screen.</span>
+        </div>
+        <div class="ex-part wrap"><pre><span class="foot">↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit</span></pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="row band" id="keys">
+  <div><span class="col-label"><span class="idx">PID 5</span>Keys</span></div>
+  <div>
+    <h2>Every key</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>Key</th><th>What happens</th></tr></thead>
+        <tbody>
+          <tr><td class="k"><kbd>↑</kbd></td><td>Move the selection up.</td></tr>
+          <tr><td class="k"><kbd>↓</kbd> <kbd>j</kbd></td><td>Move the selection down.</td></tr>
+          <tr><td class="k"><kbd>pgup</kbd> <kbd>pgdn</kbd></td><td>Move by one screen.</td></tr>
+          <tr><td class="k"><kbd>home</kbd> <kbd>end</kbd></td><td>Jump to the first or last process.</td></tr>
+          <tr><td class="k"><kbd>c</kbd></td><td>Sort by CPU. Press again to reverse.</td></tr>
+          <tr><td class="k"><kbd>m</kbd></td><td>Sort by memory. Press again to reverse.</td></tr>
+          <tr><td class="k"><kbd>p</kbd></td><td>Sort by PID. Press again to reverse.</td></tr>
+          <tr><td class="k"><kbd>n</kbd></td><td>Sort by process name. Press again to reverse.</td></tr>
+          <tr><td class="k"><kbd>u</kbd></td><td>Sort by user. Press again to reverse.</td></tr>
+          <tr><td class="k"><kbd>/</kbd></td><td>Start filtering. Type to narrow the list live.</td></tr>
+          <tr><td class="k"><kbd>k</kbd></td><td>Send <strong>SIGTERM</strong> to the selected process, behind a confirmation.</td></tr>
+          <tr><td class="k"><kbd>K</kbd></td><td>Send <strong>SIGKILL</strong> to the selected process, behind a confirmation.</td></tr>
+          <tr><td class="k"><kbd>r</kbd></td><td>Change the selected process's nice value.</td></tr>
+          <tr><td class="k"><kbd>q</kbd> <kbd>ctrl+c</kbd></td><td>Quit.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="note" style="margin-top:26px">
+      <strong style="color:var(--live)">Why <kbd style="font-size:11px">k</kbd> is not "up".</strong> In vim <kbd style="font-size:11px">k</kbd> moves up, and here it sends SIGTERM. A key that destroys should be reachable without a modifier, so <kbd style="font-size:11px">k</kbd> went to the signal and moving up stayed on <kbd style="font-size:11px">↑</kbd>. Muscle memory costs you one confirmation dialog, which you dismiss with any key.
+    </div>
+  </div>
+</section>
+
+<section class="row band">
+  <div><span class="col-label"><span class="idx">PID 6</span>Sort</span></div>
+  <div class="stack">
+    <div>
+      <h2>Sorting</h2>
+      <p>Five columns, each on its own key. Pressing the key of the column already sorting reverses the direction; the header arrow shows which way it runs. Sorting is applied the instant you press the key rather than at the next refresh.</p>
+      <p>Each column starts in the direction you actually want. CPU and memory open descending, because you are looking for the biggest. PID, name and user open ascending, because you are looking something up.</p>
+    </div>
+    <div class="screen">
+<pre><span class="hdr">      PID USER        CPU%      MEM% ↓ COMMAND</span>
+    52956 afonsopm       8.7     <span class="val">5.1</span> /Applications/Zen.app/…/plugin-container
+      485 afonsopm      11.1     <span class="val">3.7</span> /Applications/Zen.app/Contents/MacOS/zen
+    54947 afonsopm      16.7     <span class="val">3.6</span> /Applications/Zen.app/…/plugin-container
+    53703 afonsopm      13.8     <span class="val">2.5</span> python
+<span class="foot">393 processes</span></pre>
+    </div>
+    <div class="note">
+      Ties break by PID, ascending, always. Without that a hundred idle processes all reading 0.0% would shuffle every second and the table would never sit still.
+    </div>
+  </div>
+</section>
+
+<section class="row band">
+  <div><span class="col-label"><span class="idx">PID 7</span>Search</span></div>
+  <div class="stack">
+    <div>
+      <h2>Search</h2>
+      <p>Press <kbd>/</kbd> and type. The list narrows on every keystroke, matching case-insensitively against the process name, the full command line and the owning user. The one-second refresh keeps running underneath, so a filtered view is still a live view.</p>
+      <p>While you are typing, every key is literal. <kbd>k</kbd> types a <em>k</em> rather than raising a kill dialog, <kbd>c</kbd> does not re-sort, and <kbd>q</kbd> does not quit. <kbd>Esc</kbd> clears the filter and returns to the full list; <kbd>Enter</kbd> keeps the filter and returns to navigation.</p>
+    </div>
+    <div class="screen">
+<pre><span class="hdr">CPU  15.1%       ▁▂▂▂  MEM  69.5%       ▅▅▅▅ (16.7 GiB / 24.0 GiB)</span>
+<span class="val">Search: zen<span class="cursor">▏</span></span>
+<span class="hdr">      PID USER        CPU% ↓    MEM% COMMAND</span>
+&gt;     485 afonsopm      14.8     3.6 /Applications/Zen.app/Contents/MacOS/zen
+      573 afonsopm      20.9     1.4 /Applications/Zen.app/…/Zen GPU Helper
+    54947 afonsopm      16.7     3.6 /Applications/Zen.app/…/plugin-container
+<span class="foot">7 of 393 processes • filter: "zen"</span></pre>
+    </div>
+    <p class="muted"><small>When nothing matches, the table says so rather than showing an empty frame: <em>No processes match the filter.</em></small></p>
+  </div>
+</section>
+
+<section class="row band" id="kill">
+  <div><span class="col-label"><span class="idx">PID 8</span>Signals</span></div>
+  <div class="stack">
+    <div>
+      <h2 style="color:var(--danger)">Ending a process</h2>
+      <p><kbd>k</kbd> asks for SIGTERM — the polite request, which a well-behaved process catches so it can flush its work and exit. <kbd>K</kbd> asks for SIGKILL — the one nothing can catch, ignore or clean up after. Reach for SIGTERM first; reach for SIGKILL when SIGTERM has already been ignored.</p>
+    </div>
+
+    <div class="screen">
+<pre><span class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
+<span class="warn">╭──────────────────────────────────────────────────────╮
+│ Confirm SIGTERM                                      │
+│ PID: 64866  User: afonsopm                           │
+│ Command: /Applications/Zen.app/…/plugin-container    │
+│ s/y/Enter confirms • Esc/n/other key cancels         │
+╰──────────────────────────────────────────────────────╯</span>
+<span class="hdr">      PID USER        CPU% ↓    MEM% COMMAND</span>
+&gt;   64866 afonsopm      22.4     3.7 /Applications/Zen.app/…/plugin-container
+      505 afonsopm      21.2     0.7 /Applications/iTerm.app/Contents/MacOS/iTerm2
+<span class="foot">393 processes</span></pre>
+    </div>
+
+    <div class="note hot">
+      <strong>The target is frozen when the dialog opens.</strong> The table keeps refreshing behind the confirmation, and a process that spikes can jump to the top of the list between your keypress and your confirmation. pmon holds the PID it captured when you pressed the key, so the signal always lands on the process you were looking at — never on whatever moved into that row.
+    </div>
+
+    <div>
+      <h3>When the system says no</h3>
+      <p class="muted"><small>Failures come back as plain sentences in the status line, not errno codes:</small></p>
+      <div class="tablewrap" style="margin-top:14px">
+        <table>
+          <tbody>
+            <tr><td class="k"><kbd>EPERM</kbd></td><td><small>Permission denied: sudo or elevated privileges may be needed to act on processes owned by other users.</small></td></tr>
+            <tr><td class="k"><kbd>ESRCH</kbd></td><td><small>The process no longer exists (it probably exited in the meantime).</small></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="row band">
+  <div><span class="col-label"><span class="idx">PID 9</span>Priority</span></div>
+  <div class="stack">
+    <div>
+      <h2>Changing priority</h2>
+      <p><kbd>r</kbd> opens the renice dialog for the selected process, showing its current value. Type a new one and press <kbd>Enter</kbd>. Values outside the range are rejected in the dialog itself — the system is never asked to do something invalid.</p>
+    </div>
+
+    <div class="scale" aria-hidden="true">
+      <div class="scale-track">
+        <div class="scale-tick" style="left:0"><span>-20</span></div>
+        <div class="scale-tick" style="left:51.28%"><span>0</span></div>
+        <div class="scale-tick" style="left:100%"><span>19</span></div>
+      </div>
+      <div class="scale-ends">
+        <span>Takes the CPU first</span>
+        <span>Yields to everything</span>
+      </div>
+    </div>
+
+    <div class="screen">
+<pre><span class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
+<span class="val">╭──────────────────────────╮
+│ Renice PID 53703         │
+│ Current value: 0         │
+│ New value [-20, 19]: 5<span class="cursor">▏</span> │
+│ Enter applies • Esc cancels │
+╰──────────────────────────╯</span>
+<span class="hdr">      PID USER        CPU% ↓    MEM% COMMAND</span>
+&gt;   53703 afonsopm       9.5     2.5 python
+<span class="foot">393 processes</span></pre>
+    </div>
+
+    <div class="note">
+      Raising a nice value — making a process yield more — is something you can do to your own processes freely. <em>Lowering</em> one, so a process demands more CPU than it had, normally requires privileges even on a process you own. That asymmetry is the kernel's, not pmon's.
+    </div>
+  </div>
+</section>
+
+<section class="row band">
+  <div><span class="col-label"><span class="idx">PID 10</span>Sparklines</span></div>
+  <div class="stack">
+    <div>
+      <h2>Reading the sparklines</h2>
+      <p>The two sparklines in the header are a rolling history of machine-wide CPU and memory, drawn with eight block glyphs. They are fixed to a 0–100 scale rather than normalised against the highest value seen, so an idle machine looks idle instead of being stretched to fill the graph.</p>
+      <p>History grows from the right. Before the buffer is full the line is right-aligned, so the newest sample always sits in the same place and the older ones drift left as they age.</p>
+    </div>
+    <div class="screen">
+<pre><span class="hdr">idle machine     </span><span class="val">▁▁▁▁▁▁▁▁</span>
+<span class="hdr">under load       </span><span class="val">▃▅▆▇▇▆▅▄</span>
+<span class="hdr">saturated        </span><span class="val">▇███████</span>
+<span class="hdr">first few seconds </span><span class="val">      ▁▂</span></pre>
+    </div>
+    <p class="muted"><small>On a terminal too narrow to hold them, the sparklines drop out and the numbers stay.</small></p>
+  </div>
+</section>
+
+<section class="row band">
+  <div><span class="col-label"><span class="idx">PID 11</span>Inside</span></div>
+  <div class="stack">
+    <div>
+      <h2>How it works</h2>
+      <p>Six packages, each with one job. Collection, actions and presentation never touch each other's state.</p>
+    </div>
+    <div class="code"><pre>cmd/pmon            <span class="c">starts the Bubble Tea program</span>
+internal/proc       <span class="c">collects OS state via gopsutil; %CPU by delta</span>
+internal/actions    <span class="c">signals and priorities via syscalls, behind an interface</span>
+internal/view       <span class="c">sorting and filtering — pure functions, no I/O</span>
+internal/ui         <span class="c">the Bubble Tea model: table, modes, dialogs</span>
+internal/sparkline  <span class="c">ring buffer and rendering with</span> <span style="color:var(--live)">▁▂▃▄▅▆▇█</span></pre></div>
+
+    <div class="pair" style="margin-top:6px">
+      <div>
+        <h3>Collection stays off the render path</h3>
+        <p class="muted"><small>Scanning runs inside a command, never inside the update loop, so the interface keeps responding to keys while a scan is in flight. A scan of 400 processes takes about 35 ms — comfortably inside the one-second budget.</small></p>
+      </div>
+      <div>
+        <h3>The first frame reads zero</h3>
+        <p class="muted"><small>A delta needs two samples. The opening snapshot has nothing to compare against, so every process reads 0.0% for one second before the real numbers arrive.</small></p>
+      </div>
+      <div>
+        <h3>Failures are per-process</h3>
+        <p class="muted"><small>Processes exit mid-scan constantly. One that disappears or turns unreadable is skipped silently; the scan only reports an error if the whole collection fails.</small></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="row band">
+  <div><span class="col-label">End</span></div>
+  <div>
+    <p class="endnote">
+      pmon — process monitor with actions.<br>
+      Written in Go with Bubble Tea and gopsutil. macOS and Linux.<br>
+      <a href="#install">Setup</a> · <a href="#keys">Keys</a> · <a href="#kill">Signals</a>
+    </p>
+  </div>
+</footer>
+</div>
+
+<!--APP-->
