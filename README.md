@@ -113,3 +113,7 @@ vhs demo.tape
 ```
 
 `demo.tape` is in the repository and produces `demo.gif`.
+
+## Site
+
+The product site lives in `web/` — Next.js with a static export. See `web/README.md`.
