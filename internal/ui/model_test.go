@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/afonsopm/process-monitor-go/internal/actions"
 	"github.com/afonsopm/process-monitor-go/internal/proc"
 	"github.com/afonsopm/process-monitor-go/internal/view"
 	tea "github.com/charmbracelet/bubbletea"
@@ -275,6 +277,325 @@ func TestNavigationStaysWithinBounds(t *testing.T) {
 	if model.cursor != 0 {
 		t.Fatalf("page up cursor = %d, want 0", model.cursor)
 	}
+}
+
+func TestKillKeysOpenConfirmationWithoutCallingController(t *testing.T) {
+	tests := []struct {
+		key        string
+		wantSignal actions.Signal
+	}{
+		{key: "k", wantSignal: actions.SIGTERM},
+		{key: "K", wantSignal: actions.SIGKILL},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.key, func(t *testing.T) {
+			controller := &fakeController{}
+			model := actionTestModel(controller)
+
+			updated, command := model.Update(runeMessage(tt.key))
+			model = updated.(Model)
+
+			if model.mode != modeKill || model.dialogSignal != tt.wantSignal {
+				t.Fatalf("dialog = (mode %v, signal %v), want kill/%v", model.mode, model.dialogSignal, tt.wantSignal)
+			}
+			if model.dialogTarget.PID != 202 {
+				t.Fatalf("target PID = %d, want 202", model.dialogTarget.PID)
+			}
+			if command != nil || len(controller.signalCalls) != 0 {
+				t.Fatal("opening kill dialog called the controller")
+			}
+		})
+	}
+}
+
+func TestKillCancellationNeverCallsController(t *testing.T) {
+	cancellations := []tea.KeyMsg{
+		keyMessage(tea.KeyEsc),
+		runeMessage("n"),
+		runeMessage("x"),
+	}
+	for _, cancellation := range cancellations {
+		controller := &fakeController{}
+		model := actionTestModel(controller)
+		updated, _ := model.Update(runeMessage("k"))
+		model = updated.(Model)
+
+		updated, command := model.Update(cancellation)
+		model = updated.(Model)
+		if model.mode != modeNormal || command != nil || len(controller.signalCalls) != 0 {
+			t.Fatalf("cancellation %v sent a signal or left dialog open", cancellation)
+		}
+	}
+}
+
+func TestKillConfirmationCallsControllerWithCorrectSignalAndPID(t *testing.T) {
+	tests := []struct {
+		name       string
+		open       string
+		confirm    tea.KeyMsg
+		wantSignal actions.Signal
+	}{
+		{name: "SIGTERM with s", open: "k", confirm: runeMessage("s"), wantSignal: actions.SIGTERM},
+		{name: "SIGKILL with y", open: "K", confirm: runeMessage("y"), wantSignal: actions.SIGKILL},
+		{name: "SIGTERM with enter", open: "k", confirm: keyMessage(tea.KeyEnter), wantSignal: actions.SIGTERM},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			controller := &fakeController{}
+			model := actionTestModel(controller)
+			updated, _ := model.Update(runeMessage(tt.open))
+			model = updated.(Model)
+
+			updated, command := model.Update(tt.confirm)
+			model = updated.(Model)
+			if model.mode != modeNormal || command == nil {
+				t.Fatal("confirmation did not close dialog and return a command")
+			}
+			if len(controller.signalCalls) != 0 {
+				t.Fatal("controller was called synchronously from Update")
+			}
+			message := command()
+			if len(controller.signalCalls) != 1 {
+				t.Fatalf("signal calls = %d, want 1", len(controller.signalCalls))
+			}
+			call := controller.signalCalls[0]
+			if call.pid != 202 || call.signal != tt.wantSignal {
+				t.Fatalf("signal call = (%d, %v), want (202, %v)", call.pid, call.signal, tt.wantSignal)
+			}
+			if _, ok := message.(actionResultMsg); !ok {
+				t.Fatalf("command result = %T, want actionResultMsg", message)
+			}
+		})
+	}
+}
+
+func TestKillDialogKeepsOriginalPIDAcrossReorder(t *testing.T) {
+	controller := &fakeController{}
+	model := actionTestModel(controller)
+	updated, _ := model.Update(runeMessage("k"))
+	model = updated.(Model)
+
+	model.options.Key = view.SortName
+	model.options.Descending = true
+	model.applySnapshot(proc.Snapshot{Processes: []proc.Process{
+		{PID: 101, Name: "alpha"},
+		{PID: 202, Name: "zulu"},
+	}})
+	if model.cursor != 0 || model.dialogTarget.PID != 202 {
+		t.Fatalf("reorder result = cursor %d, captured PID %d; want cursor 0 and PID 202", model.cursor, model.dialogTarget.PID)
+	}
+
+	updated, command := model.Update(keyMessage(tea.KeyEnter))
+	model = updated.(Model)
+	command()
+	if len(controller.signalCalls) != 1 || controller.signalCalls[0].pid != 202 {
+		t.Fatalf("signal calls = %#v, want captured PID 202", controller.signalCalls)
+	}
+}
+
+func TestReniceValidationAndAsyncControllerCall(t *testing.T) {
+	valid := []struct {
+		input string
+		want  int
+	}{
+		{input: "-20", want: -20},
+		{input: "19", want: 19},
+		{input: "-5", want: -5},
+	}
+	for _, tt := range valid {
+		t.Run("valid "+tt.input, func(t *testing.T) {
+			controller := &fakeController{}
+			model := actionTestModel(controller)
+			updated, _ := model.Update(runeMessage("r"))
+			model = updated.(Model)
+			updated, _ = model.Update(runeMessage(tt.input))
+			model = updated.(Model)
+			updated, command := model.Update(keyMessage(tea.KeyEnter))
+			model = updated.(Model)
+
+			if command == nil || model.mode != modeNormal {
+				t.Fatal("valid nice did not produce a command and close the dialog")
+			}
+			if len(controller.reniceCalls) != 0 {
+				t.Fatal("controller was called synchronously from Update")
+			}
+			command()
+			if len(controller.reniceCalls) != 1 || controller.reniceCalls[0].pid != 202 || controller.reniceCalls[0].nice != tt.want {
+				t.Fatalf("renice calls = %#v, want PID 202 nice %d", controller.reniceCalls, tt.want)
+			}
+		})
+	}
+
+	for _, input := range []string{"-21", "20", "abc"} {
+		t.Run("invalid "+input, func(t *testing.T) {
+			controller := &fakeController{}
+			model := actionTestModel(controller)
+			updated, _ := model.Update(runeMessage("r"))
+			model = updated.(Model)
+			updated, _ = model.Update(runeMessage(input))
+			model = updated.(Model)
+			updated, command := model.Update(keyMessage(tea.KeyEnter))
+			model = updated.(Model)
+
+			if command != nil || model.mode != modeRenice || model.dialogError == "" {
+				t.Fatalf("invalid nice %q did not remain in dialog with an error", input)
+			}
+			if len(controller.reniceCalls) != 0 {
+				t.Fatal("invalid nice called the controller")
+			}
+			if !strings.Contains(model.View(), model.dialogError) {
+				t.Fatal("validation error is not rendered inside the dialog")
+			}
+		})
+	}
+}
+
+func TestReniceEscapeCancelsWithoutControllerCall(t *testing.T) {
+	controller := &fakeController{}
+	model := actionTestModel(controller)
+	updated, _ := model.Update(runeMessage("r"))
+	model = updated.(Model)
+	updated, _ = model.Update(runeMessage("-5"))
+	model = updated.(Model)
+	updated, command := model.Update(keyMessage(tea.KeyEsc))
+	model = updated.(Model)
+
+	if model.mode != modeNormal || command != nil || len(controller.reniceCalls) != 0 {
+		t.Fatal("Esc did not cancel renice cleanly")
+	}
+}
+
+func TestDialogsCaptureCommandsAndKeepRefreshActive(t *testing.T) {
+	controller := &fakeController{}
+	model := actionTestModel(controller)
+	updated, _ := model.Update(runeMessage("r"))
+	model = updated.(Model)
+	originalCursor := model.cursor
+	originalSort := model.options.Key
+
+	for _, input := range []tea.KeyMsg{runeMessage("j"), runeMessage("c"), runeMessage("/"), keyMessage(tea.KeyUp)} {
+		updated, _ = model.Update(input)
+		model = updated.(Model)
+	}
+	if model.cursor != originalCursor || model.options.Key != originalSort || model.mode != modeRenice {
+		t.Fatal("dialog allowed a normal navigation, sort, or search command")
+	}
+
+	model.collecting = false
+	updated, command := model.Update(tickMsg{})
+	model = updated.(Model)
+	if !model.collecting || command == nil || model.mode != modeRenice {
+		t.Fatal("refresh tick did not remain active under dialog")
+	}
+}
+
+func TestActionSentinelErrorsProducePortugueseStatus(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{
+			name: "not permitted",
+			err:  errors.Join(errors.New("system call failed"), actions.ErrNotPermitted),
+			want: "Sem permissão: pode ser necessário usar sudo/privilégios para atuar sobre processos de outros utilizadores.",
+		},
+		{
+			name: "no such process",
+			err:  errors.Join(errors.New("system call failed"), actions.ErrNoSuchProcess),
+			want: "O processo já não existe (provavelmente terminou entretanto).",
+		},
+		{
+			name: "invalid nice",
+			err:  errors.Join(errors.New("system call failed"), actions.ErrInvalidNice),
+			want: "Valor de nice inválido: está fora do intervalo permitido [-20, 19].",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			controller := &fakeController{reniceErr: tt.err}
+			model := actionTestModel(controller)
+			model.width = 200
+			updated, _ := model.Update(runeMessage("r"))
+			model = updated.(Model)
+			updated, _ = model.Update(runeMessage("-5"))
+			model = updated.(Model)
+			updated, command := model.Update(keyMessage(tea.KeyEnter))
+			model = updated.(Model)
+			if command == nil || len(controller.reniceCalls) != 0 {
+				t.Fatal("renice error path did not defer the controller call to a command")
+			}
+			updated, _ = model.Update(command())
+			model = updated.(Model)
+			if model.status != tt.want {
+				t.Fatalf("status = %q, want %q", model.status, tt.want)
+			}
+			if !strings.Contains(model.View(), tt.want) {
+				t.Fatal("status message is not rendered in the status bar")
+			}
+		})
+	}
+}
+
+func TestActionDialogsRenderCapturedProcessDetailsAndFooter(t *testing.T) {
+	model := actionTestModel(&fakeController{})
+	updated, _ := model.Update(runeMessage("K"))
+	model = updated.(Model)
+	for _, want := range []string{"SIGKILL", "PID: 202", "Utilizador: bob", "Comando: sleep 100", "k SIGTERM K SIGKILL r renice"} {
+		if !strings.Contains(model.View(), want) {
+			t.Fatalf("kill dialog/footer missing %q", want)
+		}
+	}
+
+	model.closeDialog()
+	updated, _ = model.Update(runeMessage("r"))
+	model = updated.(Model)
+	for _, want := range []string{"Alterar nice do PID 202", "Valor atual: 7", "Novo valor [-20, 19]"} {
+		if !strings.Contains(model.View(), want) {
+			t.Fatalf("renice dialog missing %q", want)
+		}
+	}
+}
+
+type signalCall struct {
+	pid    int32
+	signal actions.Signal
+}
+
+type reniceCall struct {
+	pid  int32
+	nice int
+}
+
+type fakeController struct {
+	signalErr   error
+	reniceErr   error
+	signalCalls []signalCall
+	reniceCalls []reniceCall
+}
+
+func (f *fakeController) Signal(pid int32, signal actions.Signal) error {
+	f.signalCalls = append(f.signalCalls, signalCall{pid: pid, signal: signal})
+	return f.signalErr
+}
+
+func (f *fakeController) Renice(pid int32, nice int) error {
+	f.reniceCalls = append(f.reniceCalls, reniceCall{pid: pid, nice: nice})
+	return f.reniceErr
+}
+
+func actionTestModel(controller actions.Controller) Model {
+	model := testModel()
+	model.controller = controller
+	model.applySnapshot(proc.Snapshot{Processes: []proc.Process{
+		{PID: 101, User: "alice", Name: "alpha", Command: "alpha --serve", CPUPercent: 80, Nice: 0},
+		{PID: 202, User: "bob", Name: "sleep", Command: "sleep 100", CPUPercent: 20, Nice: 7},
+	}})
+	model.navigate(keyMessage(tea.KeyDown))
+	return model
 }
 
 func testModel() Model {

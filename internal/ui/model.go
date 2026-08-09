@@ -3,7 +3,9 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +28,8 @@ type mode int
 const (
 	modeNormal mode = iota
 	modeSearch
+	modeKill
+	modeRenice
 )
 
 type tickMsg time.Time
@@ -33,6 +37,21 @@ type tickMsg time.Time
 type collectMsg struct {
 	snapshot proc.Snapshot
 	err      error
+}
+
+type actionKind int
+
+const (
+	actionSignal actionKind = iota
+	actionRenice
+)
+
+type actionResultMsg struct {
+	kind   actionKind
+	pid    int32
+	signal actions.Signal
+	nice   int
+	err    error
 }
 
 // Model is the complete process-monitor UI state.
@@ -52,7 +71,13 @@ type Model struct {
 	width       int
 	height      int
 	statusErr   error
+	status      string
 	collecting  bool
+
+	dialogTarget proc.Process
+	dialogSignal actions.Signal
+	niceInput    string
+	dialogError  string
 }
 
 // NewModel creates a model ready to collect its first snapshot immediately.
@@ -80,8 +105,13 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
-		if m.mode == modeSearch {
+		switch m.mode {
+		case modeSearch:
 			return m.updateSearch(msg)
+		case modeKill:
+			return m.updateKill(msg)
+		case modeRenice:
+			return m.updateRenice(msg)
 		}
 		if key.Matches(msg, m.keys.Quit) {
 			return m, tea.Quit
@@ -89,6 +119,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key.Matches(msg, m.keys.Search) {
 			m.mode = modeSearch
 			m.ensureSelectionVisible()
+			return m, nil
+		}
+		if key.Matches(msg, m.keys.KillTerm) {
+			m.openKill(actions.SIGTERM)
+			return m, nil
+		}
+		if key.Matches(msg, m.keys.KillForce) {
+			m.openKill(actions.SIGKILL)
+			return m, nil
+		}
+		if key.Matches(msg, m.keys.Renice) {
+			m.openRenice()
 			return m, nil
 		}
 		if sortKey, ok := m.sortKey(msg); ok {
@@ -115,6 +157,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.statusErr = nil
 		m.applySnapshot(msg.snapshot)
+	case actionResultMsg:
+		m.status = actionStatus(msg)
 	}
 
 	return m, nil
@@ -147,6 +191,12 @@ func (m Model) View() string {
 			status += " • " + errorStatus
 		}
 	}
+	if m.status != "" {
+		status = m.status
+		if m.statusErr != nil {
+			status += " • erro ao atualizar: " + m.statusErr.Error()
+		}
+	}
 
 	base := strings.Join([]string{
 		header,
@@ -155,9 +205,14 @@ func (m Model) View() string {
 		ansi.Truncate(m.keys.footer(), m.width, ""),
 	}, "\n")
 
-	// SEAM: overlays futuros (diálogos de confirmação) são desenhados aqui por cima da tabela.
-	if m.mode == modeSearch {
+	// SEAM: modos interativos são desenhados aqui por cima da tabela.
+	switch m.mode {
+	case modeSearch:
 		return renderSearchBar(base, m.options.Filter, m.width)
+	case modeKill:
+		return renderKillDialog(base, m.dialogTarget, m.dialogSignal, m.width)
+	case modeRenice:
+		return renderReniceDialog(base, m.dialogTarget, m.niceInput, m.dialogError, m.width)
 	}
 	return base
 }
@@ -260,6 +315,128 @@ func (m Model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.reapplyOptions()
 	}
 	return m, nil
+}
+
+func (m Model) updateKill(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	confirm := msg.Type == tea.KeyEnter || (msg.Type == tea.KeyRunes && (string(msg.Runes) == "s" || string(msg.Runes) == "y"))
+	if !confirm {
+		m.closeDialog()
+		return m, nil
+	}
+
+	pid := m.dialogTarget.PID
+	signal := m.dialogSignal
+	controller := m.controller
+	m.closeDialog()
+	return m, func() tea.Msg {
+		return actionResultMsg{kind: actionSignal, pid: pid, signal: signal, err: controller.Signal(pid, signal)}
+	}
+}
+
+func (m Model) updateRenice(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyEsc:
+		m.closeDialog()
+		return m, nil
+	case tea.KeyBackspace:
+		runes := []rune(m.niceInput)
+		if len(runes) > 0 {
+			m.niceInput = string(runes[:len(runes)-1])
+		}
+		m.dialogError = ""
+		return m, nil
+	case tea.KeyEnter:
+		nice, err := strconv.Atoi(m.niceInput)
+		if err != nil {
+			m.dialogError = "Valor inválido: introduza um número inteiro entre -20 e 19."
+			return m, nil
+		}
+		if nice < -20 || nice > 19 {
+			m.dialogError = "Valor inválido: o nice tem de estar entre -20 e 19."
+			return m, nil
+		}
+
+		pid := m.dialogTarget.PID
+		controller := m.controller
+		m.closeDialog()
+		return m, func() tea.Msg {
+			return actionResultMsg{kind: actionRenice, pid: pid, nice: nice, err: controller.Renice(pid, nice)}
+		}
+	}
+
+	if msg.Type == tea.KeyRunes {
+		m.niceInput += string(msg.Runes)
+		m.dialogError = ""
+	}
+	return m, nil
+}
+
+func (m *Model) openKill(signal actions.Signal) {
+	target, ok := m.selectedProcess()
+	if !ok {
+		m.status = "Nenhum processo selecionado."
+		return
+	}
+	m.mode = modeKill
+	m.dialogTarget = target
+	m.dialogSignal = signal
+	m.dialogError = ""
+}
+
+func (m *Model) openRenice() {
+	target, ok := m.selectedProcess()
+	if !ok {
+		m.status = "Nenhum processo selecionado."
+		return
+	}
+	m.mode = modeRenice
+	m.dialogTarget = target
+	m.niceInput = ""
+	m.dialogError = ""
+}
+
+func (m *Model) closeDialog() {
+	m.mode = modeNormal
+	m.dialogTarget = proc.Process{}
+	m.niceInput = ""
+	m.dialogError = ""
+}
+
+func (m Model) selectedProcess() (proc.Process, bool) {
+	for _, process := range m.processes {
+		if process.PID == m.selectedPID {
+			return process, true
+		}
+	}
+	return proc.Process{}, false
+}
+
+func signalName(signal actions.Signal) string {
+	if signal == actions.SIGKILL {
+		return "SIGKILL"
+	}
+	return "SIGTERM"
+}
+
+func actionStatus(result actionResultMsg) string {
+	if result.err != nil {
+		switch {
+		case errors.Is(result.err, actions.ErrNotPermitted):
+			return "Sem permissão: pode ser necessário usar sudo/privilégios para atuar sobre processos de outros utilizadores."
+		case errors.Is(result.err, actions.ErrNoSuchProcess):
+			return "O processo já não existe (provavelmente terminou entretanto)."
+		case errors.Is(result.err, actions.ErrInvalidNice):
+			return "Valor de nice inválido: está fora do intervalo permitido [-20, 19]."
+		}
+		if result.kind == actionSignal {
+			return fmt.Sprintf("Erro ao enviar %s ao processo %d: %v", signalName(result.signal), result.pid, result.err)
+		}
+		return fmt.Sprintf("Erro ao alterar o nice do processo %d: %v", result.pid, result.err)
+	}
+	if result.kind == actionSignal {
+		return fmt.Sprintf("%s enviado ao processo %d com sucesso.", signalName(result.signal), result.pid)
+	}
+	return fmt.Sprintf("Nice do processo %d alterado para %d com sucesso.", result.pid, result.nice)
 }
 
 func (m Model) sortKey(msg tea.KeyMsg) (view.SortKey, bool) {

@@ -3,26 +3,29 @@ package ui
 import "github.com/charmbracelet/bubbles/key"
 
 type keyMap struct {
-	Up       key.Binding
-	Down     key.Binding
-	PageUp   key.Binding
-	PageDown key.Binding
-	Home     key.Binding
-	End      key.Binding
-	Search   key.Binding
-	SortCPU  key.Binding
-	SortMem  key.Binding
-	SortPID  key.Binding
-	SortName key.Binding
-	SortUser key.Binding
-	Quit     key.Binding
+	Up        key.Binding
+	Down      key.Binding
+	PageUp    key.Binding
+	PageDown  key.Binding
+	Home      key.Binding
+	End       key.Binding
+	Search    key.Binding
+	KillTerm  key.Binding
+	KillForce key.Binding
+	Renice    key.Binding
+	SortCPU   key.Binding
+	SortMem   key.Binding
+	SortPID   key.Binding
+	SortName  key.Binding
+	SortUser  key.Binding
+	Quit      key.Binding
 }
 
 func defaultKeyMap() keyMap {
 	return keyMap{
 		Up: key.NewBinding(
-			key.WithKeys("up", "k"),
-			key.WithHelp("↑/k", "subir"),
+			key.WithKeys("up"),
+			key.WithHelp("↑", "subir"),
 		),
 		Down: key.NewBinding(
 			key.WithKeys("down", "j"),
@@ -45,6 +48,15 @@ func defaultKeyMap() keyMap {
 		Search: key.NewBinding(
 			key.WithKeys("/"),
 			key.WithHelp("/", "pesquisar"),
+		),
+		KillTerm: key.NewBinding(
+			key.WithKeys("k"),
+		),
+		KillForce: key.NewBinding(
+			key.WithKeys("K"),
+		),
+		Renice: key.NewBinding(
+			key.WithKeys("r"),
 		),
 		SortCPU: key.NewBinding(
 			key.WithKeys("c"),
@@ -69,5 +81,5 @@ func defaultKeyMap() keyMap {
 }
 
 func (k keyMap) footer() string {
-	return "↑/k ↓/j pgup/pgdn home/end  •  c/m/p/n/u ordenar  •  / pesquisar  •  q sair"
+	return "↑ ↓/j navegar  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u ordenar  •  / pesquisar  •  q sair"
 }
