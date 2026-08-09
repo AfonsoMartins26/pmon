@@ -296,33 +296,55 @@
   .note.hot { border-left-color: var(--danger); color: var(--ink); }
   .note strong { color: var(--danger); font-weight: 600; }
 
-  /* ---------- anatomy ---------- */
+  /* ---------- anatomy : the screen taken apart, band by band ---------- */
 
-  .anatomy { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 30px; align-items: start; }
-  @media (max-width: 900px) { .anatomy { grid-template-columns: minmax(0, 1fr); } }
-  .anatomy .screen span[data-part] { transition: background 140ms ease, color 140ms ease; }
-  .anatomy .screen span[data-part].lit { background: var(--live); color: var(--screen); }
-  .parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-  .parts li { border-bottom: 1px solid var(--rule); }
-  .parts button {
-    all: unset;
-    display: block;
-    width: 100%;
-    cursor: pointer;
-    padding: 13px 0;
-    box-sizing: border-box;
+  .explode { display: flex; flex-direction: column; gap: 12px; }
+  .ex-row {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 30px;
+    align-items: start;
   }
-  .parts button:hover .pname, .parts button:focus-visible .pname { color: var(--live); }
+  .ex-label { padding: 2px 0; }
   .pname {
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: 11.5px;
     text-transform: uppercase;
     letter-spacing: 0.14em;
     font-weight: 600;
     display: block;
-    margin-bottom: 3px;
+    margin-bottom: 4px;
+    color: var(--ink);
   }
-  .pdesc { font-size: 14.5px; color: var(--slate); line-height: 1.5; display: block; }
+  .pdesc { font-size: 14px; color: var(--slate); line-height: 1.5; display: block; }
+
+  .ex-part {
+    background: var(--screen);
+    color: var(--screen-ink);
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+    padding: 10px 16px;
+    border-left: 2px solid transparent;
+    transition: border-color 160ms ease;
+  }
+  .ex-part pre { margin: 0; font: inherit; white-space: pre; }
+  .ex-part.wrap pre { white-space: pre-wrap; }
+  .ex-row:hover .ex-part,
+  .ex-row:focus-within .ex-part { border-left-color: var(--live); }
+  .ex-row:hover .pname,
+  .ex-row:focus-within .pname { color: var(--live); }
+  .ex-part .hdr { color: #8FA0AE; }
+  .ex-part .val { color: #4FC3C3; }
+  .ex-part .foot { color: #6E7C89; }
+  .ex-part .sel { background: var(--screen-ink); color: var(--screen); }
+
+  @media (max-width: 900px) {
+    .ex-row { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .explode { gap: 26px; }
+    .ex-part { font-size: 11px; padding: 9px 12px; }
+  }
 
   /* ---------- nice scale ---------- */
 
@@ -463,43 +485,50 @@
   <div><span class="col-label"><span class="idx">PID 4</span>Screen</span></div>
   <div>
     <h2>Anatomy of the screen</h2>
-    <p style="margin-bottom:30px">Four regions, fixed positions. Point at a name to find it on screen.</p>
+    <p style="margin-bottom:34px">Five bands, stacked in this order, every one of them fixed in place. Here they are pulled apart.</p>
 
-    <div class="anatomy">
-      <div class="screen" id="anatomyScreen">
-<pre><span data-part="head" class="hdr">CPU  16.5%       ▁▁▁▂  MEM  69.2%       ▅▅▅▅ (16.6 GiB / 24.0 GiB)</span>
-<span data-part="cols" class="hdr">      PID USER        CPU% ↓    MEM% COMMAND</span>
-<span data-part="rows">&gt;   64866 afonsopm      22.4     3.7 /Applications/Zen.app/…/plugin-container
-      505 afonsopm      21.2     0.7 /Applications/iTerm.app/Contents/MacOS/iTerm2
-      573 afonsopm      20.9     1.4 /Applications/Zen.app/…/Zen GPU Helper
-      485 afonsopm      14.8     3.6 /Applications/Zen.app/Contents/MacOS/zen
-    53703 afonsopm       9.5     2.5 python</span>
-<span data-part="status">393 processes</span>
-<span data-part="foot" class="foot">↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit</span></pre>
+    <div class="explode">
+      <div class="ex-row">
+        <div class="ex-label">
+          <span class="pname">System header</span>
+          <span class="pdesc">Machine-wide load, with sparklines of the recent history.</span>
+        </div>
+        <div class="ex-part"><pre><span class="hdr">CPU  16.5% </span><span class="val">▁▁▂▃▄▄▅▅</span><span class="hdr">   MEM  69.2% </span><span class="val">▅▅▅▅▅▄▄▅</span></pre></div>
       </div>
 
-      <ul class="parts" id="parts">
-        <li><button type="button" data-target="head">
-          <span class="pname">System header</span>
-          <span class="pdesc">Machine-wide CPU and memory, each with a sparkline of the recent history. Hidden automatically when the terminal is too narrow to hold it.</span>
-        </button></li>
-        <li><button type="button" data-target="cols">
+      <div class="ex-row">
+        <div class="ex-label">
           <span class="pname">Column bar</span>
-          <span class="pdesc">PID, user, CPU%, MEM%, command. The arrow marks the column currently sorting the table and which way it runs.</span>
-        </button></li>
-        <li><button type="button" data-target="rows">
+          <span class="pdesc">The arrow marks the sorting column and its direction.</span>
+        </div>
+        <div class="ex-part"><pre><span class="hdr">    PID USER       CPU% ↓   MEM% COMMAND</span></pre></div>
+      </div>
+
+      <div class="ex-row">
+        <div class="ex-label">
           <span class="pname">Process rows</span>
-          <span class="pdesc">One line per process, refreshed every second. The <code style="font-family:var(--mono)">&gt;</code> marks your selection; the command is truncated to fit the window.</span>
-        </button></li>
-        <li><button type="button" data-target="status">
+          <span class="pdesc">Redrawn every second. <code style="font-family:var(--mono)">&gt;</code> marks your selection; commands truncate to fit.</span>
+        </div>
+        <div class="ex-part"><pre><span class="sel">&gt; 64866 afonsopm   22.4    3.7 plugin-container</span>
+    505 afonsopm   21.2    0.7 iTerm2
+  53703 afonsopm    9.5    2.5 python</pre></div>
+      </div>
+
+      <div class="ex-row">
+        <div class="ex-label">
           <span class="pname">Status line</span>
-          <span class="pdesc">Process count, the active filter and its match count, and the result of your last action or a collection error.</span>
-        </button></li>
-        <li><button type="button" data-target="foot">
+          <span class="pdesc">Process count, active filter, last action's result.</span>
+        </div>
+        <div class="ex-part"><pre>393 processes</pre></div>
+      </div>
+
+      <div class="ex-row">
+        <div class="ex-label">
           <span class="pname">Key line</span>
-          <span class="pdesc">Every binding available in the current mode, always on screen. There is nothing to memorise and no help screen to open.</span>
-        </button></li>
-      </ul>
+          <span class="pdesc">Every binding for the current mode, always on screen.</span>
+        </div>
+        <div class="ex-part wrap"><pre><span class="foot">↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit</span></pre></div>
+      </div>
     </div>
   </div>
 </section>
@@ -873,30 +902,6 @@ internal/sparkline  <span class="c">ring buffer and rendering with</span> <span 
     }, { threshold: 0.05 });
     io.observe(document.getElementById("heroScreen"));
   }
-
-  /* ---- anatomy: name a region, find it on screen ---- */
-
-  var parts = document.getElementById("parts");
-  var screen = document.getElementById("anatomyScreen");
-  function lightUp(name) {
-    var spans = screen.querySelectorAll("[data-part]");
-    for (var i = 0; i < spans.length; i++) {
-      spans[i].classList.toggle("lit", spans[i].getAttribute("data-part") === name);
-    }
-  }
-  parts.addEventListener("mouseover", function (e) {
-    var b = e.target.closest("button");
-    if (b) lightUp(b.getAttribute("data-target"));
-  });
-  parts.addEventListener("focusin", function (e) {
-    var b = e.target.closest("button");
-    if (b) lightUp(b.getAttribute("data-target"));
-  });
-  parts.addEventListener("mouseleave", function () { lightUp(null); });
-  parts.addEventListener("click", function (e) {
-    var b = e.target.closest("button");
-    if (b) lightUp(b.getAttribute("data-target"));
-  });
 
   /* ---- scroll reveal ---- */
 
