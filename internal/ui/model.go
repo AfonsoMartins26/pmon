@@ -11,6 +11,7 @@ import (
 
 	"github.com/afonsopm/process-monitor-go/internal/actions"
 	"github.com/afonsopm/process-monitor-go/internal/proc"
+	"github.com/afonsopm/process-monitor-go/internal/sparkline"
 	"github.com/afonsopm/process-monitor-go/internal/view"
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
@@ -21,6 +22,8 @@ import (
 const (
 	refreshInterval = time.Second
 	reservedRows    = 4 // global header, table header, status and key footer
+	historyCapacity = 60
+	sparklineWidth  = 10
 )
 
 type mode int
@@ -64,6 +67,8 @@ type Model struct {
 	mode       mode
 
 	snapshot    proc.Snapshot
+	cpuHistory  sparkline.Buffer
+	memHistory  sparkline.Buffer
 	processes   []proc.Process
 	selectedPID int32
 	cursor      int
@@ -95,6 +100,8 @@ func NewModel(ctx context.Context, collector proc.Collector, controller actions.
 		width:      80,
 		height:     24,
 		collecting: true,
+		cpuHistory: sparkline.New(historyCapacity),
+		memHistory: sparkline.New(historyCapacity),
 	}
 }
 
@@ -165,13 +172,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) View() string {
-	header := fmt.Sprintf(
-		"CPU %5.1f%%  MEM %5.1f%% (%s / %s)",
-		m.snapshot.CPUPercent,
-		m.snapshot.MemPercent,
-		formatBytes(m.snapshot.MemUsed),
-		formatBytes(m.snapshot.MemTotal),
-	)
+	header := m.renderHeader()
 	header = lipgloss.NewStyle().Bold(true).Render(ansi.Truncate(header, m.width, ""))
 
 	status := fmt.Sprintf("%d processos", len(m.processes))
@@ -217,6 +218,29 @@ func (m Model) View() string {
 	return base
 }
 
+func (m Model) renderHeader() string {
+	numeric := fmt.Sprintf(
+		"CPU %5.1f%%  MEM %5.1f%% (%s / %s)",
+		m.snapshot.CPUPercent,
+		m.snapshot.MemPercent,
+		formatBytes(m.snapshot.MemUsed),
+		formatBytes(m.snapshot.MemTotal),
+	)
+	withSparklines := fmt.Sprintf(
+		"CPU %5.1f%% %s  MEM %5.1f%% %s (%s / %s)",
+		m.snapshot.CPUPercent,
+		m.cpuHistory.Render(sparklineWidth),
+		m.snapshot.MemPercent,
+		m.memHistory.Render(sparklineWidth),
+		formatBytes(m.snapshot.MemUsed),
+		formatBytes(m.snapshot.MemTotal),
+	)
+	if ansi.StringWidth(withSparklines) <= m.width {
+		return withSparklines
+	}
+	return numeric
+}
+
 func (m Model) collectCmd() tea.Cmd {
 	return func() tea.Msg {
 		snapshot, err := m.collector.Collect(m.ctx)
@@ -231,11 +255,21 @@ func tickCmd() tea.Cmd {
 }
 
 func (m *Model) applySnapshot(snapshot proc.Snapshot) {
+	if m.cpuHistory.Cap() == 0 {
+		m.cpuHistory = sparkline.New(historyCapacity)
+		m.memHistory = sparkline.New(historyCapacity)
+	}
+	m.cpuHistory.Add(snapshot.CPUPercent)
+	m.memHistory.Add(snapshot.MemPercent)
+	m.snapshot = snapshot
+	m.applyOptions()
+}
+
+func (m *Model) applyOptions() {
 	previousPosition := m.cursor
 	previousPID := m.selectedPID
 
-	m.snapshot = snapshot
-	m.processes = view.Apply(snapshot.Processes, m.options)
+	m.processes = view.Apply(m.snapshot.Processes, m.options)
 	if len(m.processes) == 0 {
 		m.cursor = 0
 		m.offset = 0
@@ -467,7 +501,7 @@ func (m *Model) changeSort(sortKey view.SortKey) {
 }
 
 func (m *Model) reapplyOptions() {
-	m.applySnapshot(m.snapshot)
+	m.applyOptions()
 }
 
 func (m *Model) ensureSelectionVisible() {
