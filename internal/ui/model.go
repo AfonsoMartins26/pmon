@@ -76,8 +76,10 @@ type Model struct {
 	width       int
 	height      int
 	statusErr   error
-	status      string
-	collecting  bool
+	// selectionPinned records that the user moved the cursor at least once.
+	selectionPinned bool
+	status          string
+	collecting      bool
 
 	dialogTarget proc.Process
 	dialogSignal actions.Signal
@@ -277,6 +279,17 @@ func (m *Model) applyOptions() {
 		return
 	}
 
+	// Until the user moves the cursor there is nothing worth following: the
+	// first snapshot reports zero CPU for everything, so pinning whatever
+	// happened to sort first would drag the view away from the top once real
+	// percentages arrive.
+	if !m.selectionPinned {
+		m.cursor = 0
+		m.offset = 0
+		m.selectedPID = m.processes[0].PID
+		return
+	}
+
 	selected := -1
 	if previousPID != 0 {
 		for index := range m.processes {
@@ -318,6 +331,9 @@ func (m *Model) navigate(msg tea.KeyMsg) {
 	}
 
 	m.cursor = min(max(m.cursor, 0), len(m.processes)-1)
+	// From the first deliberate move on, the selection belongs to the user and
+	// follows its process across refreshes. Before that it stays at the top.
+	m.selectionPinned = true
 	m.selectedPID = m.processes[m.cursor].PID
 	m.ensureSelectionVisible()
 }
