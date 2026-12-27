@@ -17,88 +17,73 @@ const (
 	rowPrefix    = 2
 )
 
-var (
-	tableHeaderStyle = lipgloss.NewStyle().Bold(true).Underline(true)
-	selectedRowStyle = lipgloss.NewStyle().Reverse(true)
-)
-
-// renderTable is deliberately limited to the table header and process rows.
+// renderTable draws the table header and exactly visibleRows lines below it,
+// so the status and key lines stay at the bottom of the terminal.
 func renderTable(processes []proc.Process, selected, offset, visibleRows, width int, options view.Options) string {
-	commandWidth := width - rowPrefix - pidWidth - userWidth - 2*percentWidth - 4
-	if commandWidth < 1 {
-		commandWidth = 1
-	}
+	width = max(width, 1)
+	commandWidth := max(width-rowPrefix-pidWidth-userWidth-2*percentWidth-4, 1)
 
-	pid, user, cpu, memory, command := tableHeadings(options)
-	header := formatTableRow("  ", pid, user, cpu, memory, command, commandWidth)
-	lines := []string{tableHeaderStyle.Render(ansi.Truncate(header, max(width, 1), ""))}
-	if len(processes) == 0 {
+	lines := make([]string, 0, visibleRows+1)
+	lines = append(lines, ansi.Truncate(renderTableHeader(options), width, ""))
+
+	if len(processes) == 0 && visibleRows > 0 {
 		message := "No processes found."
 		if options.Filter != "" {
 			message = "No processes match the filter."
 		}
-		lines = append(lines, ansi.Truncate(message, max(width, 1), ""))
-		return strings.Join(lines, "\n")
+		lines = append(lines, mutedStyle.Render(ansi.Truncate(message, width, "")))
 	}
 
 	end := min(offset+visibleRows, len(processes))
 	for index := offset; index < end; index++ {
-		process := processes[index]
-		command := process.Command
-		if command == "" {
-			command = process.Name
-		}
-		prefix := "  "
-		if index == selected {
-			prefix = "> "
-		}
-		line := formatTableRow(
-			prefix,
-			fmt.Sprintf("%d", process.PID),
-			process.User,
-			fmt.Sprintf("%.1f", process.CPUPercent),
-			fmt.Sprintf("%.1f", process.MemPercent),
-			command,
-			commandWidth,
-		)
-		line = ansi.Truncate(line, max(width, 1), "")
-		if index == selected {
-			line = selectedRowStyle.Render(line)
-		}
-		lines = append(lines, line)
+		row := renderRow(processes[index], index == selected, width, commandWidth)
+		lines = append(lines, ansi.Truncate(row, width, ""))
 	}
 
+	for len(lines) < visibleRows+1 {
+		lines = append(lines, "")
+	}
 	return strings.Join(lines, "\n")
 }
 
-func tableHeadings(options view.Options) (pid, user, cpu, memory, command string) {
-	pid, user, cpu, memory, command = "PID", "USER", "CPU%", "MEM%", "COMMAND"
+func renderTableHeader(options view.Options) string {
 	direction := " ↑"
 	if options.Descending {
 		direction = " ↓"
 	}
-	switch options.Key {
-	case view.SortCPU:
-		cpu += direction
-	case view.SortMem:
-		memory += direction
-	case view.SortPID:
-		pid += direction
-	case view.SortName:
-		command += direction
-	case view.SortUser:
-		user += direction
+	heading := func(label string, key view.SortKey, width int, rightAligned bool) string {
+		if options.Key == key {
+			return accentStyle.Bold(true).Render(fitCell(label+direction, width, rightAligned))
+		}
+		return mutedStyle.Render(fitCell(label, width, rightAligned))
 	}
-	return pid, user, cpu, memory, command
+	return strings.Repeat(" ", rowPrefix) + strings.Join([]string{
+		heading("PID", view.SortPID, pidWidth, true),
+		heading("USER", view.SortUser, userWidth, false),
+		heading("CPU%", view.SortCPU, percentWidth, true),
+		heading("MEM%", view.SortMem, percentWidth, true),
+		heading("COMMAND", view.SortName, len("COMMAND")+2, false),
+	}, " ")
 }
 
-func formatTableRow(prefix, pid, user, cpu, memory, command string, commandWidth int) string {
-	return prefix +
-		fitCell(pid, pidWidth, true) + " " +
-		fitCell(user, userWidth, false) + " " +
-		fitCell(cpu, percentWidth, true) + " " +
-		fitCell(memory, percentWidth, true) + " " +
-		ansi.Truncate(command, commandWidth, "")
+func renderRow(process proc.Process, selected bool, width, commandWidth int) string {
+	pid := fitCell(fmt.Sprintf("%d", process.PID), pidWidth, true)
+	user := fitCell(process.User, userWidth, false)
+	cpu := fitCell(fmt.Sprintf("%.1f", process.CPUPercent), percentWidth, true)
+	memory := fitCell(fmt.Sprintf("%.1f", process.MemPercent), percentWidth, true)
+	command := ansi.Truncate(commandOf(process), commandWidth, "")
+
+	if selected {
+		row := "> " + strings.Join([]string{pid, user, cpu, memory, command}, " ")
+		return selectedRowStyle.Render(fitCell(row, width, false))
+	}
+	return "  " + strings.Join([]string{
+		mutedStyle.Render(pid),
+		mutedStyle.Render(user),
+		loadStyle(process.CPUPercent).Render(cpu),
+		memory,
+		command,
+	}, " ")
 }
 
 func fitCell(value string, width int, rightAligned bool) string {

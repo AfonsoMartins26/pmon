@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/charmbracelet/bubbles/key"
+import (
+	"strings"
+
+	"github.com/charmbracelet/bubbles/key"
+)
 
 type keyMap struct {
 	Up        key.Binding
@@ -80,6 +84,16 @@ func defaultKeyMap() keyMap {
 	}
 }
 
+// footer fits in 80 columns, the default width of most terminals.
 func (k keyMap) footer() string {
-	return "↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit"
+	hint := func(keys, action string) string {
+		return accentStyle.Render(keys) + mutedStyle.Render(" "+action)
+	}
+	return strings.Join([]string{
+		hint("↑↓/j", "move"),
+		hint("k", "SIGTERM") + " " + hint("K", "SIGKILL") + " " + hint("r", "renice"),
+		hint("c/m/p/n/u", "sort"),
+		hint("/", "search"),
+		hint("q", "quit"),
+	}, dimStyle.Render(" • "))
 }

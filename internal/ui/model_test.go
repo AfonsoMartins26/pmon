@@ -313,6 +313,7 @@ func TestKillCancellationNeverCallsController(t *testing.T) {
 	cancellations := []tea.KeyMsg{
 		keyMessage(tea.KeyEsc),
 		runeMessage("n"),
+		runeMessage("s"),
 		runeMessage("x"),
 	}
 	for _, cancellation := range cancellations {
@@ -336,7 +337,7 @@ func TestKillConfirmationCallsControllerWithCorrectSignalAndPID(t *testing.T) {
 		confirm    tea.KeyMsg
 		wantSignal actions.Signal
 	}{
-		{name: "SIGTERM with s", open: "k", confirm: runeMessage("s"), wantSignal: actions.SIGTERM},
+		{name: "SIGTERM with y", open: "k", confirm: runeMessage("y"), wantSignal: actions.SIGTERM},
 		{name: "SIGKILL with y", open: "K", confirm: runeMessage("y"), wantSignal: actions.SIGKILL},
 		{name: "SIGTERM with enter", open: "k", confirm: keyMessage(tea.KeyEnter), wantSignal: actions.SIGTERM},
 	}
@@ -500,7 +501,7 @@ func TestActionSentinelErrorsProduceEnglishStatus(t *testing.T) {
 		{
 			name: "not permitted",
 			err:  errors.Join(errors.New("system call failed"), actions.ErrNotPermitted),
-			want: "Permission denied: sudo or elevated privileges may be needed to act on processes owned by other users.",
+			want: "Permission denied: acting on another user's process or raising a priority usually needs sudo.",
 		},
 		{
 			name: "no such process",

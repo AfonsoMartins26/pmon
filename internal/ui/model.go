@@ -15,7 +15,6 @@ import (
 	"github.com/AfonsoMartins26/pmon/internal/view"
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -76,9 +75,11 @@ type Model struct {
 	width       int
 	height      int
 	statusErr   error
-	// selectionPinned records that the user moved the cursor at least once.
+	// selectionPinned records that the user has picked a process, by moving the
+	// cursor or by opening a dialog on it.
 	selectionPinned bool
 	status          string
+	statusFailed    bool
 	collecting      bool
 
 	dialogTarget proc.Process
@@ -122,6 +123,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case modeRenice:
 			return m.updateRenice(msg)
 		}
+		// The result of the last action stays up until the next key.
+		m.setStatus("", false)
 		if key.Matches(msg, m.keys.Quit) {
 			return m, tea.Quit
 		}
@@ -167,44 +170,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.statusErr = nil
 		m.applySnapshot(msg.snapshot)
 	case actionResultMsg:
-		m.status = actionStatus(msg)
+		m.setStatus(actionStatus(msg), msg.err != nil)
 	}
 
 	return m, nil
 }
 
 func (m Model) View() string {
-	header := m.renderHeader()
-	header = lipgloss.NewStyle().Bold(true).Render(ansi.Truncate(header, m.width, ""))
-
-	status := fmt.Sprintf("%d processes", len(m.processes))
-	if m.options.Filter != "" {
-		status = fmt.Sprintf(
-			"%d of %d processes • filter: %q",
-			len(m.processes),
-			len(m.snapshot.Processes),
-			m.options.Filter,
-		)
-	}
-	if m.statusErr != nil {
-		errorStatus := "refresh error: " + m.statusErr.Error()
-		if m.options.Filter == "" {
-			status = errorStatus
-		} else {
-			status += " • " + errorStatus
-		}
-	}
-	if m.status != "" {
-		status = m.status
-		if m.statusErr != nil {
-			status += " • refresh error: " + m.statusErr.Error()
-		}
-	}
-
 	base := strings.Join([]string{
-		header,
+		ansi.Truncate(m.renderHeader(), m.width, ""),
 		renderTable(m.processes, m.cursor, m.offset, m.visibleRows(), m.width, m.options),
-		ansi.Truncate(status, m.width, ""),
+		ansi.Truncate(m.renderStatus(), m.width, ""),
 		ansi.Truncate(m.keys.footer(), m.width, ""),
 	}, "\n")
 
@@ -220,27 +196,57 @@ func (m Model) View() string {
 	return base
 }
 
+func (m Model) renderStatus() string {
+	if m.status != "" {
+		style := accentStyle
+		if m.statusFailed {
+			style = dangerStyle
+		}
+		return style.Render(m.status) + m.renderRefreshError(" • ")
+	}
+	if m.options.Filter != "" {
+		return mutedStyle.Render(fmt.Sprintf(
+			"%d of %d processes • filter: %q",
+			len(m.processes),
+			len(m.snapshot.Processes),
+			m.options.Filter,
+		)) + m.renderRefreshError(" • ")
+	}
+	if m.statusErr != nil {
+		return m.renderRefreshError("")
+	}
+	return mutedStyle.Render(fmt.Sprintf("%d processes", len(m.processes)))
+}
+
+func (m Model) renderRefreshError(separator string) string {
+	if m.statusErr == nil {
+		return ""
+	}
+	return dangerStyle.Render(separator + "refresh error: " + m.statusErr.Error())
+}
+
 func (m Model) renderHeader() string {
-	numeric := fmt.Sprintf(
-		"CPU %5.1f%%  MEM %5.1f%% (%s / %s)",
-		m.snapshot.CPUPercent,
-		m.snapshot.MemPercent,
+	cpu := boldStyle.Render("CPU ") +
+		loadStyle(m.snapshot.CPUPercent).Bold(true).Render(fmt.Sprintf("%5.1f%%", m.snapshot.CPUPercent))
+	memory := boldStyle.Render(fmt.Sprintf("MEM %5.1f%%", m.snapshot.MemPercent))
+	total := mutedStyle.Render(fmt.Sprintf(
+		"(%s / %s)",
 		formatBytes(m.snapshot.MemUsed),
 		formatBytes(m.snapshot.MemTotal),
-	)
+	))
+
 	withSparklines := fmt.Sprintf(
-		"CPU %5.1f%% %s  MEM %5.1f%% %s (%s / %s)",
-		m.snapshot.CPUPercent,
-		m.cpuHistory.Render(sparklineWidth),
-		m.snapshot.MemPercent,
-		m.memHistory.Render(sparklineWidth),
-		formatBytes(m.snapshot.MemUsed),
-		formatBytes(m.snapshot.MemTotal),
+		"%s %s  %s %s %s",
+		cpu,
+		accentStyle.Render(m.cpuHistory.Render(sparklineWidth)),
+		memory,
+		accentStyle.Render(m.memHistory.Render(sparklineWidth)),
+		total,
 	)
 	if ansi.StringWidth(withSparklines) <= m.width {
 		return withSparklines
 	}
-	return numeric
+	return fmt.Sprintf("%s  %s %s", cpu, memory, total)
 }
 
 func (m Model) collectCmd() tea.Cmd {
@@ -368,7 +374,7 @@ func (m Model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) updateKill(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	confirm := msg.Type == tea.KeyEnter || (msg.Type == tea.KeyRunes && (string(msg.Runes) == "s" || string(msg.Runes) == "y"))
+	confirm := msg.Type == tea.KeyEnter || (msg.Type == tea.KeyRunes && string(msg.Runes) == "y")
 	if !confirm {
 		m.closeDialog()
 		return m, nil
@@ -424,10 +430,11 @@ func (m Model) updateRenice(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m *Model) openKill(signal actions.Signal) {
 	target, ok := m.selectedProcess()
 	if !ok {
-		m.status = "No process selected."
+		m.setStatus("No process selected.", true)
 		return
 	}
 	m.mode = modeKill
+	m.selectionPinned = true
 	m.dialogTarget = target
 	m.dialogSignal = signal
 	m.dialogError = ""
@@ -436,13 +443,19 @@ func (m *Model) openKill(signal actions.Signal) {
 func (m *Model) openRenice() {
 	target, ok := m.selectedProcess()
 	if !ok {
-		m.status = "No process selected."
+		m.setStatus("No process selected.", true)
 		return
 	}
 	m.mode = modeRenice
+	m.selectionPinned = true
 	m.dialogTarget = target
 	m.niceInput = ""
 	m.dialogError = ""
+}
+
+func (m *Model) setStatus(status string, failed bool) {
+	m.status = status
+	m.statusFailed = failed
 }
 
 func (m *Model) closeDialog() {
@@ -472,7 +485,7 @@ func actionStatus(result actionResultMsg) string {
 	if result.err != nil {
 		switch {
 		case errors.Is(result.err, actions.ErrNotPermitted):
-			return "Permission denied: sudo or elevated privileges may be needed to act on processes owned by other users."
+			return "Permission denied: acting on another user's process or raising a priority usually needs sudo."
 		case errors.Is(result.err, actions.ErrNoSuchProcess):
 			return "The process no longer exists (it probably exited in the meantime)."
 		case errors.Is(result.err, actions.ErrInvalidNice):
