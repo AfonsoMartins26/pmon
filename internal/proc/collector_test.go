@@ -62,3 +62,21 @@ func TestCollectHonorsCanceledContext(t *testing.T) {
 		t.Fatalf("Collect() error = %v, want %v", err, context.Canceled)
 	}
 }
+
+// PID 1 belongs to root. macOS does not let other users read its usage
+// directly, and pmon used to leave such processes out without saying so.
+func TestCollectIncludesProcessesOfOtherUsers(t *testing.T) {
+	snapshot, err := New().Collect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, process := range snapshot.Processes {
+		if process.PID == 1 {
+			if process.User != "root" || process.Command == "" || process.RSS == 0 {
+				t.Fatalf("PID 1 is incomplete: %+v", process)
+			}
+			return
+		}
+	}
+	t.Fatal("PID 1 is missing from the list")
+}

@@ -3,6 +3,7 @@ package proc
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -84,21 +85,18 @@ func (c *collector) Collect(ctx context.Context) (Snapshot, error) {
 }
 
 func collectProcess(ctx context.Context, p *process.Process, memoryTotal uint64, metadata *processMetadata) (Process, float64, bool) {
-	name, err := p.NameWithContext(ctx)
+	name, usage, err := readProcessUsage(ctx, p)
 	if err != nil {
-		return Process{}, 0, false
-	}
-	command, err := p.CmdlineWithContext(ctx)
-	if err != nil {
-		return Process{}, 0, false
-	}
-	times, err := p.TimesWithContext(ctx)
-	if err != nil {
-		return Process{}, 0, false
-	}
-	memory, err := p.MemoryInfoWithContext(ctx)
-	if err != nil {
-		return Process{}, 0, false
+		// macOS lets only root read these for other users' processes, but ps is
+		// allowed to, so its values keep system processes in the list.
+		if metadata == nil || metadata.usage == nil {
+			return Process{}, 0, false
+		}
+		usage = *metadata.usage
+		if name == "" {
+			executable, _, _ := strings.Cut(usage.command, " ")
+			name = filepath.Base(executable)
+		}
 	}
 	if metadata == nil {
 		metadata, err = readProcessMetadata(ctx, p)
@@ -107,12 +105,13 @@ func collectProcess(ctx context.Context, p *process.Process, memoryTotal uint64,
 		}
 	}
 
+	command := usage.command
 	if command == "" {
 		command = name
 	}
 	var memoryPercent float64
 	if memoryTotal != 0 {
-		memoryPercent = float64(memory.RSS) / float64(memoryTotal) * 100
+		memoryPercent = float64(usage.rss) / float64(memoryTotal) * 100
 	}
 
 	return Process{
@@ -122,10 +121,10 @@ func collectProcess(ctx context.Context, p *process.Process, memoryTotal uint64,
 		Name:       name,
 		Command:    command,
 		MemPercent: memoryPercent,
-		RSS:        memory.RSS,
+		RSS:        usage.rss,
 		Nice:       metadata.nice,
 		Status:     metadata.status,
-	}, times.User + times.System, true
+	}, usage.cpuSeconds, true
 }
 
 type processMetadata struct {
@@ -133,6 +132,39 @@ type processMetadata struct {
 	user   string
 	nice   int
 	status string
+	// usage is set only where the batched source reports it.
+	usage *processUsage
+}
+
+type processUsage struct {
+	command    string
+	cpuSeconds float64
+	rss        uint64
+}
+
+// readProcessUsage returns the name even when the rest cannot be read.
+func readProcessUsage(ctx context.Context, p *process.Process) (string, processUsage, error) {
+	name, err := p.NameWithContext(ctx)
+	if err != nil {
+		return "", processUsage{}, err
+	}
+	command, err := p.CmdlineWithContext(ctx)
+	if err != nil {
+		return name, processUsage{}, err
+	}
+	times, err := p.TimesWithContext(ctx)
+	if err != nil {
+		return name, processUsage{}, err
+	}
+	memory, err := p.MemoryInfoWithContext(ctx)
+	if err != nil {
+		return name, processUsage{}, err
+	}
+	return name, processUsage{
+		command:    command,
+		cpuSeconds: times.User + times.System,
+		rss:        memory.RSS,
+	}, nil
 }
 
 func readProcessMetadata(ctx context.Context, p *process.Process) (*processMetadata, error) {
@@ -142,7 +174,13 @@ func readProcessMetadata(ctx context.Context, p *process.Process) (*processMetad
 	}
 	username, err := p.UsernameWithContext(ctx)
 	if err != nil {
-		return nil, err
+		// Containers often run as a UID the host has no name for. ps shows the
+		// number in that case, and so does pmon.
+		uids, uidErr := p.UidsWithContext(ctx)
+		if uidErr != nil || len(uids) == 0 {
+			return nil, err
+		}
+		username = fmt.Sprint(uids[0])
 	}
 	nice, err := p.NiceWithContext(ctx)
 	if err != nil {
