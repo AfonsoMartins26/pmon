@@ -14,7 +14,7 @@ export default function Install() {
           <span className="tag">Install</span>
           <h2>Two commands</h2>
           <p>
-            Requires Go 1.22 or newer. Acting on a process owned by another user may need{" "}
+            Requires Go 1.24.2 or newer. Acting on a process owned by another user may need{" "}
             <span className="kbd">sudo</span> — pmon tells you when the system refuses, and which
             case it was.
           </p>

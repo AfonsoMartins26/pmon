@@ -160,6 +160,26 @@ function boxLines(lines: string[], cls: string, width: number): string[] {
   return out;
 }
 
+/**
+ * Centers a dialog over the screen and dims the rest, as the program does: the
+ * dialog never pushes the table around.
+ */
+function overlay(base: string[], box: string[], cap: number): string[] {
+  const text = (html: string) =>
+    html.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const dim = (s: string) => `<span class="foot">${esc(s)}</span>`;
+
+  const boxWidth = text(box[0]).length;
+  const left = Math.max(0, Math.floor((cap - boxWidth) / 2));
+  const top = Math.max(0, Math.floor((base.length - box.length) / 2));
+  return base.map((line, i) => {
+    const plain = text(line);
+    const row = box[i - top];
+    if (row === undefined) return dim(plain);
+    return dim(pad(plain.slice(0, left), left)) + row + dim(plain.slice(left + boxWidth));
+  });
+}
+
 /** Renders the screen to HTML. `cap` is how many characters actually fit. */
 export function render(s: State, cap: number): string {
   if (s.shell) return s.shell.join("\n");
@@ -176,6 +196,7 @@ export function render(s: State, cap: number): string {
   const head = (label: string) => (label === COLS[s.key] ? `${label} ${arrow}` : `${label}  `);
 
   const lines: string[] = [];
+  let dialog: string[] = [];
   let h1 =
     `CPU ${pad(sys.toFixed(1), 5, true)}% ` +
     `<span class="val">${spark(s.zeroed ? [0] : s.hist, full ? 10 : 4)}</span>` +
@@ -187,26 +208,24 @@ export function render(s: State, cap: number): string {
     lines.push(`<span class="val">Search: ${esc(s.filter)}<span class="cursor">▏</span></span>`);
   }
   if (s.mode === "kill" && s.target) {
-    lines.push(
-      ...boxLines(
-        full
-          ? [
-              `Confirm ${s.signal}`,
-              `PID: ${s.target.pid}  User: ${s.target.user}`,
-              `Command: ${s.target.cmd}`,
-              "s/y/Enter confirms • Esc/n/other key cancels",
-            ]
-          : [
-              `Confirm ${s.signal}`,
-              `PID: ${s.target.pid}`,
-              `User: ${s.target.user}`,
-              `Command: ${s.target.name}`,
-              "s/y/Enter confirms",
-              "Esc/n/other cancels",
-            ],
-        "warn",
-        cap
-      )
+    dialog = boxLines(
+      full
+        ? [
+            `Confirm ${s.signal}`,
+            `PID: ${s.target.pid}  User: ${s.target.user}`,
+            `Command: ${s.target.cmd}`,
+            "y/Enter confirms • any other key cancels",
+          ]
+        : [
+            `Confirm ${s.signal}`,
+            `PID: ${s.target.pid}`,
+            `User: ${s.target.user}`,
+            `Command: ${s.target.name}`,
+            "y/Enter confirms",
+            "any other key cancels",
+          ],
+      "warn",
+      cap
     );
   }
   if (s.mode === "renice" && s.target) {
@@ -218,7 +237,7 @@ export function render(s: State, cap: number): string {
     if (s.dialogError) rl.push(s.dialogError);
     rl.push(full ? "Enter applies • Esc cancels" : "Enter applies");
     if (!full) rl.push("Esc cancels");
-    lines.push(...boxLines(rl, "val", cap));
+    dialog = boxLines(rl, "val", cap);
   }
 
   const header = full
@@ -263,12 +282,12 @@ export function render(s: State, cap: number): string {
   lines.push(
     `<span class="foot wrapline">${
       full
-        ? "↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit"
+        ? "↑↓/j move • k SIGTERM K SIGKILL r renice • c/m/p/n/u sort • / search • q quit"
         : "↑↓/j move • k/K signal • r renice • c/m/p/n/u sort • / search • q quit"
     }</span>`
   );
 
-  return lines.join("\n");
+  return (dialog.length ? overlay(lines, dialog, cap) : lines).join("\n");
 }
 
 function sortBy(s: State, key: SortKey): void {
@@ -294,7 +313,7 @@ export function send(s: State, k: string): void {
   }
 
   if (s.mode === "kill") {
-    if (k === "s" || k === "y" || k === "Enter") {
+    if (k === "y" || k === "Enter") {
       const t = s.target!;                    // captured when the dialog opened
       s.procs = s.procs.filter((p) => p.pid !== t.pid);
       s.status = `Sent ${s.signal} to process ${t.pid}.`;

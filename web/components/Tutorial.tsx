@@ -21,7 +21,7 @@ const STEPS: Step[] = [
     id: "build",
     num: "01 / BUILD",
     title: "One binary, no install script",
-    body: "pmon needs Go 1.22 or newer and nothing else. No daemon to register, no configuration file to write.",
+    body: "pmon needs Go 1.24.2 or newer and nothing else. No daemon to register, no configuration file to write.",
     keys: ["go build -o pmon ./cmd/pmon"],
   },
   {
@@ -93,7 +93,7 @@ const STEPS: Step[] = [
     num: "09 / CONFIRM",
     title: "Only then does it go",
     body: "The result comes back as a sentence, not an errno. If the system refuses, it says whether you need privileges or whether the process had already exited.",
-    keys: ["s", "y", "Enter"],
+    keys: ["y", "Enter"],
   },
   {
     id: "renice",

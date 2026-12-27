@@ -68,8 +68,8 @@ export default function Hero() {
           that <span className="fade">does something</span>
         </h1>
         <p className="sub">
-          htop shows you the runaway process. pmon lets you end it — send it a signal or change
-          its priority without ever leaving the table.
+          Find the process that is slowing everything down, then stop it or lower its priority
+          without ever leaving the table.
         </p>
         <div className="hero-cta">
           <a className="btn solid" href="#install">

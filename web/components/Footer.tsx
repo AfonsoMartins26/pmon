@@ -24,12 +24,12 @@ export default function Footer() {
             <h4>Runs on</h4>
             <span>macOS</span>
             <span>Linux</span>
-            <span>Go 1.22+</span>
+            <span>Go 1.24+</span>
           </div>
         </div>
         <div className="foot-end">
           <span>github.com/AfonsoMartins26/pmon</span>
-          <span>↑ ↓/j navigate · k SIGTERM · r renice · / search · q quit</span>
+          <span>↑↓/j move · k SIGTERM · r renice · / search · q quit</span>
         </div>
       </div>
     </footer>
