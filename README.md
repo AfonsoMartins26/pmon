@@ -1,49 +1,83 @@
 # pmon
 
-**A terminal process monitor that lets you act on what you see.** Watch every
-process live, then kill it or change its priority without leaving the table.
+**See what is slowing your computer down, and stop it, without leaving the
+terminal.**
 
-Written in Go with [Bubble Tea](https://github.com/charmbracelet/bubbletea) and
-[gopsutil](https://github.com/shirou/gopsutil). Runs on macOS and Linux.
+[![CI](https://github.com/AfonsoMartins26/pmon/actions/workflows/ci.yml/badge.svg)](https://github.com/AfonsoMartins26/pmon/actions/workflows/ci.yml)
+![Go 1.24+](https://img.shields.io/badge/Go-1.24+-4FD1C5?labelColor=15181D)
+![macOS and Linux](https://img.shields.io/badge/runs_on-macOS_%7C_Linux-4FD1C5?labelColor=15181D)
 
+<p align="center">
+  <img src="docs/demo.svg" width="742" alt="pmon finding a runaway process, killing it, watching CPU drop, and renicing another process">
+</p>
+
+## What it is
+
+Your computer is always running hundreds of processes: the apps you opened, and
+many more in the background. When one of them gets stuck or takes too much CPU,
+everything else slows down.
+
+pmon lists every process in your terminal, busiest first, and updates the list
+every second. When you find the one causing trouble, you can:
+
+- **stop it**, by asking it to quit or by forcing it to; or
+- **slow it down**, by lowering its priority so everything else goes first.
+
+## Why it exists
+
+Seeing the problem and fixing it are usually separate steps. You run one command
+to find the process, copy its number, and paste that into another command. Copy
+the wrong number and you stop the wrong program.
+
+pmon puts it all in one place. This is the same job done both ways:
+
+| To deal with a runaway process | With separate commands | With pmon |
+|---|---|---|
+| Find it | `ps aux \| sort -nrk 3 \| head` | It is at the top of the list |
+| Check it is the right one | Compare the numbers yourself | <kbd>k</kbd> opens a dialog that names it |
+| Stop it | Copy its number, then `kill 4821` | <kbd>Enter</kbd> |
+| See whether it worked | Run `ps` again | It leaves the list and CPU drops |
+| Or just slow it down | `renice 10 -p 4821` | <kbd>r</kbd> <kbd>1</kbd> <kbd>0</kbd> <kbd>Enter</kbd> |
+
+Larger tools such as `htop` can stop and renice processes too. pmon does less on
+purpose: one table, a few keys, and a confirmation that names the process every
+time.
+
+It is also a small, readable example of systems programming in Go: reading
+processes on macOS and Linux, sending signals through system calls, and drawing
+an interface in the terminal.
+
+## Try it
+
+This runs pmon on a simulated machine, so you can kill things freely. No real
+process is read or touched:
+
+```sh
+go run github.com/AfonsoMartins26/pmon/cmd/pmon@latest --demo
 ```
-CPU  37.0% ▁▂▃▂▃▅▆▅▄▃  MEM  62.3% ▅▅▅▅▅▅▅▅▅▅ (9.7 GiB / 16.0 GiB)
-      PID USER        CPU% ↓    MEM% COMMAND
->    4821 dev           98.7     4.2 node ./scripts/watch.js --poll
-     3310 dev           21.4     6.8 /usr/local/bin/gopls -mode=stdio
-      911 dev            6.3     1.1 postgres: checkpointer
-     2075 dev            5.9     2.6 ffmpeg -i talk.mov talk.mp4
-      388 root           0.8     0.2 /usr/libexec/trustd
-        1 root           0.3     0.1 /sbin/launchd
-6 processes
-↑ ↓/j navigate  •  k SIGTERM K SIGKILL r renice  •  c/m/p/n/u sort  •  / search  •  q quit
-```
 
-Press `k` and pmon shows exactly what is about to be signalled before anything
-happens:
+## What it does
 
-```
-╭──────────────────────────────────────────────╮
-│ Confirm SIGTERM                              │
-│ PID: 4821  User: dev                         │
-│ Command: node ./scripts/watch.js --poll      │
-│ s/y/Enter confirms • Esc/n/other key cancels │
-╰──────────────────────────────────────────────╯
-```
+<table>
+  <tr>
+    <td width="50%"><img src="docs/kill.svg" alt="The kill dialog, showing the signal, PID, user and command"></td>
+    <td width="50%"><img src="docs/renice.svg" alt="The renice dialog, showing the current nice value and the new one"></td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Kill.</b> <kbd>k</kbd> asks the process to quit (SIGTERM) and <kbd>K</kbd> forces it to (SIGKILL). You see the exact target first.</td>
+    <td valign="top"><b>Renice.</b> <kbd>r</kbd> changes the priority, so a heavy job yields the CPU to everything else.</td>
+  </tr>
+</table>
 
-## Features
-
-- **Live table** of PID, user, CPU, memory and command, refreshed every second.
-- **Kill** with SIGTERM or SIGKILL, and **renice**, always behind a dialog.
+- **Live table** with the PID, user, CPU, memory and command of every process.
+- **Load colors** for processes using at least 40% or 80% of a core.
 - **Sort** by any column, in either direction.
 - **Search** by name, command or user, filtering as you type.
 - **System CPU and memory** in the header, with sparklines of recent history.
-- **Current CPU usage**, measured between refreshes rather than averaged over
-  the life of the process.
 
 ## Install
 
-Requires Go 1.26.5 or newer.
+Requires Go 1.24.2 or newer.
 
 ```sh
 go install github.com/AfonsoMartins26/pmon/cmd/pmon@latest
@@ -58,7 +92,7 @@ go build -o pmon ./cmd/pmon
 ./pmon
 ```
 
-Watching processes needs no special privileges. Acting on another user's
+Watching needs no special privileges, even for system processes. Acting on another user's
 process, or raising a priority (a lower nice value), usually needs `sudo`; pmon
 tells you when the system refuses.
 
@@ -66,55 +100,53 @@ tells you when the system refuses.
 
 | Key | Action |
 |---|---|
-| `↑` / `↓` or `j` | Move the selection |
-| `pgup` / `pgdn` | Move by a page |
-| `home` / `end` | Jump to the first or last process |
-| `c` `m` `p` `n` `u` | Sort by CPU, memory, PID, name or user; press again to reverse |
-| `/` | Search: `enter` keeps the filter, `esc` clears it |
-| `k` | Send **SIGTERM** |
-| `K` | Send **SIGKILL** |
-| `r` | **Renice**, from -20 (highest priority) to 19 (lowest) |
-| `q` or `ctrl+c` | Quit |
+| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>j</kbd> | Move the selection |
+| <kbd>PgUp</kbd> <kbd>PgDn</kbd> <kbd>Home</kbd> <kbd>End</kbd> | Move by a page, or to either end |
+| <kbd>c</kbd> <kbd>m</kbd> <kbd>p</kbd> <kbd>n</kbd> <kbd>u</kbd> | Sort by CPU, memory, PID, name or user; press again to reverse |
+| <kbd>/</kbd> | Search; <kbd>Enter</kbd> keeps the filter, <kbd>Esc</kbd> clears it |
+| <kbd>k</kbd> | Ask the process to quit (SIGTERM) |
+| <kbd>K</kbd> | Force it to quit (SIGKILL) |
+| <kbd>r</kbd> | Renice, from -20 (highest priority) to 19 (lowest) |
+| <kbd>q</kbd> <kbd>Ctrl</kbd>+<kbd>C</kbd> | Quit |
 
-`k` means kill, not up as in Vim. Use `↑` to move up the list.
+<kbd>k</kbd> means kill, not up as in Vim. Use <kbd>↑</kbd> to move up the list.
 
 ## How it works
 
+```mermaid
+flowchart LR
+    os[(Operating system)]
+    proc["<b>proc</b><br>collects a snapshot"]
+    view["<b>view</b><br>sorts and filters"]
+    ui["<b>ui</b><br>draws the table"]
+    you([You])
+    actions["<b>actions</b><br>signals and renices"]
+
+    os -->|every second| proc --> view --> ui
+    ui <-->|keys| you
+    ui -->|after you confirm| actions --> os
 ```
-cmd/pmon            entry point
-internal/proc       collects processes and system totals
-internal/actions    sends signals and changes priorities
-internal/view       sorts and filters; pure functions, no I/O
-internal/ui         Bubble Tea model: table, search, dialogs
-internal/sparkline  ring buffer and ▁▂▃▄▅▆▇█ rendering
-```
 
-**The selection follows the process, not the row.** The list can reorder every
-second, so once you move the cursor it stays on the same PID wherever that
-process ends up.
+Three rules make it safe to act on a list that keeps moving:
 
-**The target is fixed when the dialog opens.** If the list reorders between
-pressing `k` and confirming, the signal still goes to the process you picked.
-
-**CPU is a delta.** Each value is the CPU time used since the previous refresh,
-where 100% is one full core. The first refresh reads zero because there is
-nothing to compare it with yet.
-
-**One `ps` call on macOS.** Parent PID, user, nice value and status come from a
-single batched call instead of one subprocess per process. A full scan of about
-640 processes takes around 70 ms on an Apple Silicon Mac.
+- **You act on the process you picked.** The list can reorder every second, so
+  the cursor follows the process, not the row. Once a dialog is open its target
+  cannot change.
+- **Nothing happens without a confirmation.** The dialog shows the process, its
+  owner and its command first.
+- **CPU means right now.** The number covers the last second, not the average
+  since the process started. 100% is one full core, so a process that uses
+  several can go higher.
 
 ## Development
 
 ```sh
-go test ./...
-go vet ./...
+go test ./...           # never signals or renices a real process
+go run ./tools/screens  # redraws the terminal images in docs/
 ```
 
-The tests never signal or renice a real process: the system calls sit behind an
-interface, and the tests use a fake.
-
-`demo.tape` is a [vhs](https://github.com/charmbracelet/vhs) script that records
-a demo to `demo.gif`. The recording shows the processes running on your machine.
+The terminal images are drawn by the real interface running on the simulated
+machine in `internal/demo`. `demo.tape` is a script for recording a
+GIF of the same demo with [vhs](https://github.com/charmbracelet/vhs).
 
 The project site is in [`web/`](web/README.md), built with Next.js.
