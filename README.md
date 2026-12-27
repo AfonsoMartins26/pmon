@@ -150,3 +150,7 @@ machine in `internal/demo`. `demo.tape` is a script for recording a
 GIF of the same demo with [vhs](https://github.com/charmbracelet/vhs).
 
 The project site is in [`web/`](web/README.md), built with Next.js.
+
+## License
+
+[MIT](LICENSE)
