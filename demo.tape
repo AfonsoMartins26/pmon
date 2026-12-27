@@ -2,9 +2,8 @@
 #
 #   vhs demo.tape   ->  demo.gif
 #
-# The demo kills a throwaway process of its own rather than anything belonging
-# to the system: it starts a `sleep`, searches for it by name, and kills it
-# through the interface.
+# It runs pmon --demo, so the recording shows a simulated machine and never the
+# processes of whoever records it.
 
 Output demo.gif
 
@@ -15,14 +14,13 @@ Set Height 640
 Set Padding 20
 Set Theme "Catppuccin Mocha"
 
-# A disposable process so the demo has something safe to kill.
 Hide
-Type "go build -o /tmp/pmon ./cmd/pmon && sleep 9999 &" Enter
+Type "go build -o /tmp/pmon ./cmd/pmon" Enter
 Sleep 3s
 Type "clear" Enter
 Show
 
-Type "/tmp/pmon" Enter
+Type "/tmp/pmon --demo" Enter
 Sleep 4s
 
 # The list, sorted by CPU, refreshing.
@@ -38,10 +36,10 @@ Sleep 2s
 Type "c"
 Sleep 2s
 
-# Find the throwaway process.
+# Find the runaway process.
 Type "/"
 Sleep 500ms
-Type "sleep"
+Type "watch"
 Sleep 2500ms
 Enter
 Sleep 1s
